@@ -1,6 +1,6 @@
 /**
- * Gemeinsame Bestenlisten-Ansicht für HUD und Game-Over-Screen.
- * Zeilen werden einmal angelegt und danach nur noch aktualisiert (keine DOM-Allokationen pro Update).
+ * Shared leaderboard view for the HUD and the game-over screen.
+ * Rows are created once and only updated afterwards (no DOM allocations per update).
  */
 import type { HoleState } from '../core/types';
 
@@ -18,8 +18,8 @@ export class LeaderboardView {
   private sorted: HoleState[] = [];
 
   /**
-   * @param maxRows  Wie viele Top-Plätze gezeigt werden. Liegt der Spieler außerhalb,
-   *                 wird er als zusätzliche (maxRows+1)-te Zeile mit echtem Rang angehängt.
+   * @param maxRows  How many top ranks are shown. If the player falls outside of them,
+   *                 they are appended as an extra (maxRows+1)-th row with their real rank.
    */
   constructor(private readonly maxRows: number) {
     this.el = document.createElement('div');
@@ -48,7 +48,7 @@ export class LeaderboardView {
     const sorted = this.sorted;
     sorted.length = 0;
     for (const h of holes) sorted.push(h);
-    // Lebende zuerst, dann nach Punkten absteigend
+    // Alive holes first, then by score descending
     sorted.sort((a, b) => {
       if (a.alive !== b.alive) return a.alive ? -1 : 1;
       return b.score - a.score;
@@ -82,7 +82,7 @@ export class LeaderboardView {
   }
 }
 
-/** Punktzahl mit Tausender-Trennung (deutsch) */
+/** Score with thousands separators (en-US) */
 export function formatScore(n: number): string {
-  return Math.round(n).toLocaleString('de-DE');
+  return Math.round(n).toLocaleString('en-US');
 }

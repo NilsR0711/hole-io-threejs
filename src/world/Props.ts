@@ -1,46 +1,46 @@
 /**
- * Low-Poly-Mesh-Fabrik für alle verschluckbaren Objekte.
+ * Low-poly mesh factory for all swallowable objects.
  *
- * Grundsätze:
- * - Jedes Prop wird aus Primitiven (Box, Zylinder, Kegel, Kugel, Kapsel) zusammengesetzt,
- *   die pro Variante zu EINER Geometrie verschmolzen werden (Vertex-Farben + Vertex-Emissive).
- *   Alle Props teilen sich ein Material → ein Draw-Call pro Prop (Gebäude: 2, Turm: 3,
- *   weil deren Fassaden eine Fenstertextur tragen).
- * - Verschmolzene Geometrien werden modulweit gecacht (Schlüssel = Art + Variante), damit
- *   tausende Props nur wenige GPU-Ressourcen belegen.
- * - Jedes Prop hat seinen Ursprung an der BASIS (y = 0 = Boden). Rotationen beim Fallen
- *   drehen also um den Fußpunkt.
- * - Stilisierter Look: flat shaded, weiche Pastelltöne für Gebäude, kräftige Autofarben,
- *   warme Emissive-Flächen (Laternen, Fenster, Scheinwerfer).
+ * Principles:
+ * - Each prop is assembled from primitives (box, cylinder, cone, sphere, capsule) that are
+ *   merged into ONE geometry per variant (vertex colors + vertex emissive).
+ *   All props share a single material → one draw call per prop (building: 2, tower: 3,
+ *   because their facades carry a window texture).
+ * - Merged geometries are cached module-wide (key = kind + variant) so that thousands of
+ *   props occupy only a few GPU resources.
+ * - Each prop has its origin at the BASE (y = 0 = ground). Rotations while falling
+ *   therefore pivot around the foot point.
+ * - Stylized look: flat shaded, soft pastel tones for buildings, bold car colors,
+ *   warm emissive surfaces (lamps, windows, headlights).
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { PropKind } from '../core/types';
 
-/** Ergebnis der Fabrik. Erweitert die Vertrags-Signatur um halfExtents für enge Platzierungs-Checks. */
+/** Factory result. Extends the contract signature with halfExtents for tight placement checks. */
 export interface PropBuild {
   mesh: THREE.Object3D;
-  /** Umkreis-Radius auf der XZ-Ebene */
+  /** Bounding-circle radius in the XZ plane */
   radius: number;
   height: number;
   mass: number;
-  /** Halbe Ausdehnung des Fußabdrucks in lokalem X/Z (vor Rotation) */
+  /** Half extents of the footprint in local X/Z (before rotation) */
   halfExtents: { x: number; z: number };
 }
 
-/** Optionale Vorgaben für Gebäude, damit die Stadt Fußabdrücke ans Raster anpassen kann. */
+/** Optional hints for buildings so the city can fit footprints to the grid. */
 export interface PropHint {
-  /** Kantenlänge des Fußabdrucks (Gebäude/Türme) */
+  /** Edge length of the footprint (buildings/towers) */
   footprint?: number;
-  /** Anzahl Stockwerke */
+  /** Number of storeys */
   storeys?: number;
 }
 
 // ---------------------------------------------------------------------------
-// Gemeinsames Material: Vertex-Farben + Vertex-Emissive (Attribut aEmissive)
+// Shared material: vertex colors + vertex emissive (attribute aEmissive)
 // ---------------------------------------------------------------------------
 
-/** Ein Material für alle verschmolzenen Props. Emissive kommt pro Vertex aus `aEmissive`. */
+/** One material for all merged props. Emissive comes per vertex from `aEmissive`. */
 export const PROP_MATERIAL: THREE.MeshStandardMaterial = (() => {
   const m = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -62,7 +62,7 @@ export const PROP_MATERIAL: THREE.MeshStandardMaterial = (() => {
 })();
 
 // ---------------------------------------------------------------------------
-// Primitive-Cache
+// Primitive cache
 // ---------------------------------------------------------------------------
 
 const geoCache = new Map<string, THREE.BufferGeometry>();
@@ -76,43 +76,43 @@ function cachedGeo(key: string, make: () => THREE.BufferGeometry): THREE.BufferG
   return g;
 }
 
-/** Quader, Basis bei y=0 */
+/** Box, base at y=0 */
 function boxGeo(w: number, h: number, d: number): THREE.BufferGeometry {
   return cachedGeo(`box:${w}:${h}:${d}`, () => new THREE.BoxGeometry(w, h, d).translate(0, h / 2, 0));
 }
-/** Zylinder (senkrecht), Basis bei y=0 */
+/** Cylinder (upright), base at y=0 */
 function cylGeo(rTop: number, rBot: number, h: number, seg = 12): THREE.BufferGeometry {
   return cachedGeo(`cyl:${rTop}:${rBot}:${h}:${seg}`, () =>
     new THREE.CylinderGeometry(rTop, rBot, h, seg).translate(0, h / 2, 0),
   );
 }
-/** Zylinder mit Achse entlang X (Räder, Deckel), zentriert */
+/** Cylinder with axis along X (wheels, lids), centered */
 function cylXGeo(r: number, len: number, seg = 12): THREE.BufferGeometry {
   return cachedGeo(`cylx:${r}:${len}:${seg}`, () => new THREE.CylinderGeometry(r, r, len, seg).rotateZ(Math.PI / 2));
 }
-/** Kegel, Basis bei y=0 */
+/** Cone, base at y=0 */
 function coneGeo(r: number, h: number, seg = 8): THREE.BufferGeometry {
   return cachedGeo(`cone:${r}:${h}:${seg}`, () => new THREE.ConeGeometry(r, h, seg).translate(0, h / 2, 0));
 }
-/** Kugel, zentriert */
+/** Sphere, centered */
 function sphereGeo(r: number, seg = 10): THREE.BufferGeometry {
   return cachedGeo(`sph:${r}:${seg}`, () => new THREE.SphereGeometry(r, seg, Math.max(6, Math.floor(seg * 0.75))));
 }
-/** Kapsel, zentriert */
+/** Capsule, centered */
 function capsuleGeo(r: number, len: number): THREE.BufferGeometry {
   return cachedGeo(`cap:${r}:${len}`, () => new THREE.CapsuleGeometry(r, len, 3, 8));
 }
 
 // ---------------------------------------------------------------------------
-// Teile → verschmolzene Geometrie
+// Parts → merged geometry
 // ---------------------------------------------------------------------------
 
 interface Part {
   geo: THREE.BufferGeometry;
   color: number;
-  /** Emissive-Farbe (sRGB-Hex) */
+  /** Emissive color (sRGB hex) */
   emissive?: number;
-  /** Emissive-Intensität (Standard 1) */
+  /** Emissive intensity (default 1) */
   ei?: number;
   x?: number;
   y?: number;
@@ -130,7 +130,7 @@ const tmpQuat = new THREE.Quaternion();
 const tmpScale = new THREE.Vector3();
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
-/** Verschmilzt Teile zu einer Geometrie mit Attributen color + aEmissive (gecacht per key). */
+/** Merges parts into one geometry with attributes color + aEmissive (cached by key). */
 function assemble(key: string, parts: readonly Part[]): THREE.BufferGeometry {
   return cachedGeo(`merged:${key}`, () => {
     const pieces: THREE.BufferGeometry[] = [];
@@ -165,13 +165,13 @@ function assemble(key: string, parts: readonly Part[]): THREE.BufferGeometry {
     }
     const merged = mergeGeometries(pieces, false);
     for (const g of pieces) g.dispose();
-    if (!merged) throw new Error(`Props: Geometrie-Merge fehlgeschlagen (${key})`);
+    if (!merged) throw new Error(`Props: geometry merge failed (${key})`);
     merged.computeBoundingSphere();
     return merged;
   });
 }
 
-/** Erzeugt das fertige Mesh eines verschmolzenen Props */
+/** Creates the finished mesh of a merged prop */
 function mergedMesh(key: string, parts: readonly Part[]): THREE.Mesh {
   const m = new THREE.Mesh(assemble(key, parts), PROP_MATERIAL);
   m.castShadow = true;
@@ -180,7 +180,7 @@ function mergedMesh(key: string, parts: readonly Part[]): THREE.Mesh {
 }
 
 // ---------------------------------------------------------------------------
-// Fassaden-Texturen (eine Map + eine Emissive-Map pro Palette, geteilt)
+// Facade textures (one map + one emissive map per palette, shared)
 // ---------------------------------------------------------------------------
 
 interface FacadePalette {
@@ -190,11 +190,11 @@ interface FacadePalette {
   winLit: string;
   winDark: string;
   glow: string;
-  /** Anteil beleuchteter Fenster */
+  /** Fraction of lit windows */
   litRatio: number;
 }
 
-/** Pastell-Fassaden für normale Gebäude */
+/** Pastel facades for regular buildings */
 const BUILDING_PALETTES: FacadePalette[] = [
   { wall: '#f1d2bd', band: '#dcb9a3', frame: '#8a6a58', winLit: '#ffe3a6', winDark: '#26303f', glow: '#ffcf85', litRatio: 0.55 },
   { wall: '#cfe1f1', band: '#b6cbe0', frame: '#5c6f86', winLit: '#fff0c2', winDark: '#1f2a3a', glow: '#ffd898', litRatio: 0.5 },
@@ -204,7 +204,7 @@ const BUILDING_PALETTES: FacadePalette[] = [
   { wall: '#f6c9c9', band: '#dfacac', frame: '#8f5d5d', winLit: '#ffe6ae', winDark: '#2a2a3a', glow: '#ffcf8c', litRatio: 0.5 },
 ];
 
-/** Dunklere Glas-Fassaden für Türme */
+/** Darker glass facades for towers */
 const TOWER_PALETTES: FacadePalette[] = [
   { wall: '#334062', band: '#283452', frame: '#1c2440', winLit: '#a9d6ff', winDark: '#1a2238', glow: '#8ec4ff', litRatio: 0.65 },
   { wall: '#3d3f5c', band: '#31334c', frame: '#22243a', winLit: '#ffd9a0', winDark: '#1c1e30', glow: '#ffc784', litRatio: 0.6 },
@@ -218,7 +218,7 @@ interface FacadeTextures {
 
 const facadeTexCache = new Map<string, FacadeTextures | null>();
 
-/** Kleiner, unabhängiger PRNG nur für Textur-Muster (Palette bestimmt das Muster, nicht das Spiel) */
+/** Small, independent PRNG only for texture patterns (the palette determines the pattern, not the game) */
 function patternRng(seed: number): () => number {
   let a = (seed * 2654435761) >>> 0;
   return () => {
@@ -230,7 +230,7 @@ function patternRng(seed: number): () => number {
   };
 }
 
-/** Erzeugt (oder liefert aus dem Cache) die Fassaden-Texturen einer Palette: 4 Fenster × 4 Stockwerke pro Kachel. */
+/** Creates (or returns from cache) the facade textures of a palette: 4 windows × 4 storeys per tile. */
 function getFacadeTextures(group: 'b' | 't', idx: number): FacadeTextures | null {
   const key = `${group}${idx}`;
   const hit = facadeTexCache.get(key);
@@ -267,7 +267,7 @@ function getFacadeTextures(group: 'b' | 't', idx: number): FacadeTextures | null
   const winW = 34;
   const winH = 38;
   for (let row = 0; row < 4; row++) {
-    // Geschossband (unten in der Zelle – Textur-V zeigt nach oben, Canvas-Y nach unten)
+    // Floor band (at the bottom of the cell – texture V points up, canvas Y points down)
     ctx.fillStyle = p.band;
     ctx.fillRect(0, row * cell + cell - 4, size, 4);
     for (let col = 0; col < 4; col++) {
@@ -278,7 +278,7 @@ function getFacadeTextures(group: 'b' | 't', idx: number): FacadeTextures | null
       ctx.fillRect(x - 2, y - 2, winW + 4, winH + 4);
       ctx.fillStyle = lit ? p.winLit : p.winDark;
       ctx.fillRect(x, y, winW, winH);
-      // Fensterkreuz
+      // Window cross
       ctx.fillStyle = p.frame;
       ctx.fillRect(x + winW / 2 - 1, y, 2, winH);
       ctx.fillRect(x, y + winH / 2 - 1, winW, 2);
@@ -311,8 +311,8 @@ function getFacadeTextures(group: 'b' | 't', idx: number): FacadeTextures | null
 const facadeMatCache = new Map<string, THREE.MeshStandardMaterial[]>();
 
 /**
- * Materialsatz (6 Seiten) für einen Fassadenquader: Seiten mit Fenstertextur, Dach/Boden dunkel.
- * Geteilt pro Palette.
+ * Material set (6 faces) for a facade box: sides with window texture, roof/floor dark.
+ * Shared per palette.
  */
 function facadeMaterials(group: 'b' | 't', idx: number): THREE.MeshStandardMaterial[] {
   const key = `${group}${idx}`;
@@ -340,9 +340,9 @@ function facadeMaterials(group: 'b' | 't', idx: number): THREE.MeshStandardMater
 }
 
 /**
- * Gebäudequader mit UVs, die auf den Seitenflächen genau `storeys` Fensterreihen
- * und ein Fenster je ~2,5 Einheiten Breite ergeben. Basis bei y=0.
- * Materialgruppen: 0 +x, 1 -x, 2 +y (Dach), 3 -y, 4 +z, 5 -z.
+ * Building box with UVs that yield exactly `storeys` window rows on the side faces
+ * and one window per ~2.5 units of width. Base at y=0.
+ * Material groups: 0 +x, 1 -x, 2 +y (roof), 3 -y, 4 +z, 5 -z.
  */
 function facadeGeo(w: number, h: number, d: number, storeys: number): THREE.BufferGeometry {
   return cachedGeo(`facade:${w}:${h}:${d}:${storeys}`, () => {
@@ -371,7 +371,7 @@ function facadeMesh(w: number, h: number, d: number, storeys: number, group: 'b'
 }
 
 // ---------------------------------------------------------------------------
-// Farbpaletten
+// Color palettes
 // ---------------------------------------------------------------------------
 
 const CAR_COLORS = [0xff5252, 0x448aff, 0xffd740, 0x69f0ae, 0xff9100, 0xe040fb, 0xf5f5f5, 0x2d2d3a, 0x26c6da, 0xff4081];
@@ -397,7 +397,7 @@ const TAILLIGHT = 0xff3b3b;
 const ROOF_GREY = 0x4a5066;
 
 // ---------------------------------------------------------------------------
-// Hilfsfunktionen
+// Helpers
 // ---------------------------------------------------------------------------
 
 function pickIdx(len: number, rng: () => number): number {
@@ -409,7 +409,7 @@ function irange(rng: () => number, min: number, max: number): number {
 function build(mesh: THREE.Object3D, hx: number, hz: number, height: number, mass: number): PropBuild {
   return { mesh, radius: Math.hypot(hx, hz), height, mass, halfExtents: { x: hx, z: hz } };
 }
-/** Skaliert ein fertiges Prop leicht (organische Objekte) – Radius/Höhe/Masse werden mitgezogen. */
+/** Slightly scales a finished prop (organic objects) – radius/height/mass follow along. */
 function jitterScale(b: PropBuild, rng: () => number, min = 0.9, max = 1.15): PropBuild {
   const s = min + rng() * (max - min);
   b.mesh.scale.setScalar(s);
@@ -423,14 +423,14 @@ function jitterScale(b: PropBuild, rng: () => number, min = 0.9, max = 1.15): Pr
 }
 
 // ---------------------------------------------------------------------------
-// Einzelne Prop-Arten
+// Individual prop kinds
 // ---------------------------------------------------------------------------
 
 function makeLamp(): PropBuild {
   const parts: Part[] = [
     { geo: cylGeo(0.14, 0.2, 0.25, 8), color: DARK_METAL },
     { geo: cylGeo(0.06, 0.09, 4.0, 8), color: DARK_METAL, y: 0.25 },
-    // Laternenkopf: leuchtender Kern + dunkle Kappe
+    // Lamp head: glowing core + dark cap
     { geo: boxGeo(0.46, 0.34, 0.46), color: 0xffe9c0, emissive: 0xffc670, ei: 2.6, y: 4.2 },
     { geo: boxGeo(0.56, 0.1, 0.56), color: DARK_METAL, y: 4.54 },
     { geo: coneGeo(0.36, 0.22, 4), color: DARK_METAL, y: 4.64 },
@@ -522,7 +522,7 @@ function makeTree(rng: () => number): PropBuild {
   let r = 1.2;
   let h = 4.3;
   if (variant === 0) {
-    // Nadelbaum: drei gestapelte Kegel
+    // Conifer: three stacked cones
     parts.push({ geo: cylGeo(0.12, 0.2, 1.2, 7), color: TRUNK });
     parts.push({ geo: coneGeo(1.3, 1.6, 7), color: leaf, y: 1.0 });
     parts.push({ geo: coneGeo(1.0, 1.4, 7), color: leaf2, y: 2.1 });
@@ -530,14 +530,14 @@ function makeTree(rng: () => number): PropBuild {
     r = 1.3;
     h = 4.3;
   } else if (variant === 1) {
-    // Laubbaum: zwei Kugeln
+    // Deciduous tree: two spheres
     parts.push({ geo: cylGeo(0.14, 0.22, 1.5, 7), color: TRUNK });
     parts.push({ geo: sphereGeo(1.15, 8), color: leaf, y: 2.35 });
     parts.push({ geo: sphereGeo(0.8, 7), color: leaf2, x: 0.35, y: 3.2, z: 0.1 });
     r = 1.2;
     h = 4.0;
   } else {
-    // Breite Etagen
+    // Wide tiers
     parts.push({ geo: cylGeo(0.13, 0.2, 1.0, 7), color: TRUNK });
     parts.push({ geo: coneGeo(1.45, 1.1, 6), color: leaf2, y: 0.9 });
     parts.push({ geo: coneGeo(1.1, 1.0, 6), color: leaf, y: 1.7 });
@@ -621,10 +621,10 @@ function makeHouse(rng: () => number): PropBuild {
   const win = { color: 0x8a6a3a, emissive: 0xffd28a, ei: 1.4 };
   const parts: Part[] = [
     { geo: boxGeo(W, H, W), color: wall },
-    // Walmdach: 4-seitiger Kegel, um 45° gedreht, mit Überstand
+    // Hip roof: 4-sided cone, rotated 45°, with overhang
     { geo: coneGeo(4.7, 2.3, 4), color: roof, y: H, rotY: Math.PI / 4 },
     { geo: boxGeo(0.6, 1.4, 0.6), color: 0x8a7a75, x: 1.6, y: H + 0.6, z: -1.4 },
-    // Tür + Fenster (Front = +z)
+    // Door + windows (front = +z)
     { geo: boxGeo(0.9, 1.9, 0.1), color: 0x5a3a2a, emissive: 0xff9f5a, ei: 0.6, z: W / 2 + 0.02 },
     { geo: winGeoZ, ...win, x: -1.8, y: 1.5, z: W / 2 + 0.02 },
     { geo: winGeoZ, ...win, x: 1.8, y: 1.5, z: W / 2 + 0.02 },
@@ -645,7 +645,7 @@ function makeBuilding(rng: () => number, hint: PropHint): PropBuild {
   const H = storeys * SH;
   const pal = irange(rng, 0, BUILDING_PALETTES.length - 1);
   g.add(facadeMesh(w, H, d, storeys, 'b', pal));
-  // Dachaufbauten + Eingang (Front = +z) – verschmolzen
+  // Rooftop structures + entrance (front = +z) – merged
   const parts: Part[] = [
     { geo: boxGeo(w * 0.35, 0.8, d * 0.35), color: ROOF_GREY, x: -w * 0.15, y: H, z: d * 0.1 },
     { geo: boxGeo(1.0, 0.7, 1.0), color: 0x9aa0b0, x: w * 0.25, y: H, z: -d * 0.25 },
@@ -664,10 +664,10 @@ function makeTower(rng: () => number, hint: PropHint): PropBuild {
   const H = storeys * SH;
   const pal = irange(rng, 0, TOWER_PALETTES.length - 1);
   g.add(facadeMesh(w, H, w, storeys, 't', pal));
-  // Verjüngter Aufsatz (2 Stockwerke)
+  // Tapered top section (2 storeys)
   const w2 = Math.round(w * 0.6 * 10) / 10;
   g.add(facadeMesh(w2, SH * 2, w2, 2, 't', pal, H));
-  // Kappe + Antenne + Eingang – verschmolzen
+  // Cap + antenna + entrance – merged
   const top = H + SH * 2;
   const parts: Part[] = [
     { geo: boxGeo(w * 0.3, 1.2, w * 0.3), color: 0x262b3a, y: top },
@@ -680,13 +680,13 @@ function makeTower(rng: () => number, hint: PropHint): PropBuild {
 }
 
 // ---------------------------------------------------------------------------
-// Öffentliche API
+// Public API
 // ---------------------------------------------------------------------------
 
 /**
- * Erzeugt ein Prop der angegebenen Art. `rng` liefert Zahlen in [0,1) und bestimmt
- * Farbvariante, Form-Variante und leichte Größenstreuung.
- * Der Ursprung des Meshes liegt an der Basis (y=0 = Boden).
+ * Creates a prop of the given kind. `rng` yields numbers in [0,1) and determines
+ * color variant, shape variant and slight size variation.
+ * The mesh origin is at the base (y=0 = ground).
  */
 export function createProp(kind: PropKind, rng: () => number, hint: PropHint = {}): PropBuild {
   switch (kind) {
@@ -721,12 +721,12 @@ export function createProp(kind: PropKind, rng: () => number, hint: PropHint = {
   }
 }
 
-/** Anzahl gecachter Geometrien/Materialien (Debug/Stats) */
+/** Number of cached geometries/materials (debug/stats) */
 export function propCacheStats(): { geometries: number; materials: number; textures: number } {
   let textures = 0;
   facadeTexCache.forEach((t) => {
     if (t) textures += 2;
   });
-  // PROP_MATERIAL + je Palette ein Seiten- und ein Dachmaterial
+  // PROP_MATERIAL + one side and one roof material per palette
   return { geometries: geoCache.size, materials: 1 + facadeMatCache.size * 2, textures };
 }

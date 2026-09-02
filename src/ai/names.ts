@@ -1,50 +1,50 @@
-/** Bot-Namen im internationalen Gamer-Stil. */
+/** Bot names in international gamer style. */
 export const BOT_NAMES: string[] = [
   'xX_Abyss_Xx',
-  'Schwarzes Loch',
+  'Black Hole Bob',
   'GravityGuy',
   'Nomnom',
   'VoidKing',
-  'Krümelmonster',
+  'Crumb Monster',
   'Hungry Hippo',
   'Dr. Suck',
   'PixelEater',
   'Bagel',
-  'Staubsauger3000',
+  'Vacuum3000',
   'El Agujero',
   'Kirby_Fan_99',
   'SinkHole Sam',
   'Le Trou',
-  'Bodenlos',
+  'NoFloor',
   'Gulp',
-  'Mampf',
+  'Munch',
   'Event Horizon',
   'Singularity',
   'Donut',
-  'ObenOhne',
+  'Topless',
   'Bottomless_Pit',
   'Slurp',
   'Mr. Manhole',
   'Buraco',
-  'Tiefgang',
+  'DeepDive',
   'Wormhole Willy',
-  'Schlund',
+  'Gullet',
   'GroundZero',
-  'Kanaldeckel',
+  'Manhole Mike',
   'ILoveLamp',
 ];
 
 /**
- * Kräftige, gut unterscheidbare Bot-Farben.
- * Spieler-Default ist ein Blau (~0x3b82f6) – hier daher bewusst kein Blau.
+ * Bold, easily distinguishable bot colors.
+ * The player default is a blue (~0x3b82f6) – so deliberately no blue here.
  */
 export const BOT_COLORS: number[] = [
-  0xef4444, // Rot
+  0xef4444, // Red
   0xf97316, // Orange
-  0xfacc15, // Gelb
-  0x22c55e, // Grün
+  0xfacc15, // Yellow
+  0x22c55e, // Green
   0x06b6d4, // Cyan
-  0xa855f7, // Lila
+  0xa855f7, // Purple
   0xec4899, // Pink
-  0xf1f5f9, // Weiß
+  0xf1f5f9, // White
 ];

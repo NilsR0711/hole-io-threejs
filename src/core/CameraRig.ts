@@ -1,6 +1,6 @@
 /**
- * Follow-Kamera im Hole.io-Stil: schräg von oben, folgt dem Loch weich
- * und zoomt mit wachsendem Radius heraus.
+ * Hole.io-style follow camera: angled from above, smoothly follows the hole
+ * and zooms out as the radius grows.
  */
 import * as THREE from 'three';
 import type { ICameraRig } from './contracts';
@@ -17,7 +17,7 @@ export class CameraRig implements ICameraRig {
   private smoothRadius = 1;
   private initialized = false;
 
-  // Wiederverwendete Hilfsvektoren (keine Allokationen im Frame)
+  // Reused helper vectors (no allocations per frame)
   private readonly lookTarget = new THREE.Vector3();
   private readonly desiredPos = new THREE.Vector3();
   private readonly projected = new THREE.Vector3();
@@ -28,7 +28,7 @@ export class CameraRig implements ICameraRig {
     this.camera.lookAt(0, 0, 0);
   }
 
-  /** Kamera-Offset relativ zum Blickpunkt in Abhängigkeit vom Radius */
+  /** Camera offset relative to the look-at point as a function of radius */
   private static heightFor(radius: number): number {
     return 22 + radius * 3.2;
   }
@@ -43,10 +43,10 @@ export class CameraRig implements ICameraRig {
       this.initialized = true;
     }
 
-    // Zoom reagiert langsamer als die Position
+    // Zoom responds more slowly than position
     this.smoothRadius += (target.radius - this.smoothRadius) * (1 - Math.exp(-ZOOM_RATE * dt));
 
-    // Blickpunkt: Loch-Position, leicht in Bewegungsrichtung versetzt
+    // Look-at point: hole position, slightly offset in the movement direction
     this.lookTarget
       .copy(target.dir)
       .multiplyScalar(target.radius * 0.5)
@@ -68,8 +68,8 @@ export class CameraRig implements ICameraRig {
   }
 
   /**
-   * Übernimmt die aktuelle Kamera-Pose als Startpunkt der Glättung
-   * (z. B. nach der Menü-Orbit-Kamera), damit der Übergang weich verläuft.
+   * Adopts the current camera pose as the starting point for smoothing
+   * (e.g. after the menu orbit camera) so the transition is seamless.
    */
   sync(lookAt: THREE.Vector3, radius: number): void {
     this.currentPos.copy(this.camera.position);
@@ -78,7 +78,7 @@ export class CameraRig implements ICameraRig {
     this.initialized = true;
   }
 
-  /** Setzt die Kamera sofort (ohne Glättung) auf die Ziel-Pose */
+  /** Sets the camera immediately (without smoothing) to the target pose */
   snap(target: HoleState): void {
     this.smoothRadius = target.radius;
     this.initialized = true;
@@ -98,7 +98,7 @@ export class CameraRig implements ICameraRig {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Weltposition → normalisierte Bildschirmkoordinaten (0..1, y nach unten) */
+  /** World position → normalized screen coordinates (0..1, y downward) */
   worldToScreen(pos: THREE.Vector3, out: { x: number; y: number }): void {
     this.projected.copy(pos).project(this.camera);
     out.x = (this.projected.x + 1) * 0.5;

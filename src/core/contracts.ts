@@ -1,38 +1,38 @@
 /**
- * Modul-Verträge. Jedes Modul implementiert genau diese Schnittstellen,
- * damit die Teile unabhängig entwickelt und in Game.ts zusammengesteckt werden können.
+ * Module contracts. Each module implements exactly these interfaces
+ * so the parts can be developed independently and wired together in Game.ts.
  */
 import type * as THREE from 'three';
 import type { EventBus, HoleState, Prop } from './types';
 
 /** src/world/City.ts */
 export interface ICity {
-  /** Alle Props (auch bereits verschluckte bleiben in der Liste, state = 'swallowed') */
+  /** All props (already swallowed ones stay in the list, state = 'swallowed') */
   readonly props: Prop[];
-  /** Root-Gruppe der Stadt (Boden ist separat, siehe ground) */
+  /** Root group of the city (ground is separate, see ground) */
   readonly root: THREE.Group;
-  /** Boden-Mesh; Material wird vom HoleRenderer-Modul mit dem Loch-Shader versehen */
+  /** Ground mesh; the HoleRenderer module assigns the hole shader as its material */
   readonly ground: THREE.Mesh;
-  /** Halbe Kantenlänge (Welt geht von -half..+half in X und Z) */
+  /** Half edge length (world spans -half..+half in X and Z) */
   readonly half: number;
-  /** Props im Umkreis (XZ) – über Spatial Hash, schnell */
+  /** Props within a radius (XZ) – via spatial hash, fast */
   queryNear(position: THREE.Vector3, radius: number, out?: Prop[]): Prop[];
-  /** Prop aus Spatial Hash + Szene entfernen (nach dem Verschlucken) */
+  /** Remove prop from spatial hash + scene (after swallowing) */
   removeProp(prop: Prop): void;
-  /** Spatial-Hash-Zelle aktualisieren, falls ein Prop bewegt wurde (fallend) */
+  /** Update the spatial hash cell if a prop has moved (falling) */
   updateProp(prop: Prop): void;
-  /** Freie Position ohne Gebäude in der Nähe (für Spawn) */
+  /** Free position with no buildings nearby (for spawning) */
   findSpawnPoint(minClearRadius: number, avoid?: readonly THREE.Vector3[], avoidDistance?: number): THREE.Vector3;
 }
 
 /** src/hole/GroundMaterial.ts */
 export interface IGroundMaterial {
   readonly material: THREE.Material;
-  /** Loch-Positionen/Radien an den Shader übergeben (max CONFIG.maxHoles) */
+  /** Pass hole positions/radii to the shader (max CONFIG.maxHoles) */
   setHoles(holes: readonly HoleState[]): void;
 }
 
-/** src/hole/HoleRenderer.ts – visuelle Darstellung eines Lochs (Rand, Innenwand, Glow) */
+/** src/hole/HoleRenderer.ts – visual representation of a hole (rim, inner wall, glow) */
 export interface IHoleVisual {
   readonly object: THREE.Object3D;
   update(state: HoleState, dt: number): void;
@@ -41,13 +41,13 @@ export interface IHoleVisual {
 
 /** src/hole/PlayerController.ts */
 export interface IPlayerController {
-  /** Bewegt state.position anhand der Eingabe, clamped auf Stadtgrenzen */
+  /** Moves state.position based on input, clamped to city bounds */
   update(state: HoleState, dt: number, half: number): void;
 }
 
 /** src/core/Input.ts */
 export interface IInput {
-  /** Normalisierter Bewegungsvektor (x,z) im Bereich [-1,1] */
+  /** Normalized movement vector (x,z) in the range [-1,1] */
   readonly move: { x: number; z: number };
   readonly active: boolean;
   dispose(): void;
@@ -56,20 +56,20 @@ export interface IInput {
 /** src/core/CameraRig.ts */
 export interface ICameraRig {
   readonly camera: THREE.PerspectiveCamera;
-  /** Folgt dem Loch, zoomt mit Radius heraus */
+  /** Follows the hole, zooms out with radius */
   update(target: HoleState, dt: number): void;
   resize(width: number, height: number): void;
 }
 
 /** src/physics/SwallowSystem.ts */
 export interface ISwallowSystem {
-  /** Prüft Props gegen alle Löcher, animiert Fallende, verschluckt, lässt Löcher wachsen, Loch-vs-Loch */
+  /** Tests props against all holes, animates falling ones, swallows, grows holes, hole-vs-hole */
   update(dt: number, holes: HoleState[], city: ICity, bus: EventBus): void;
 }
 
 /** src/ai/BotController.ts */
 export interface IBotController {
-  /** Setzt dir/speed der Bot-Löcher und bewegt sie */
+  /** Sets dir/speed of the bot holes and moves them */
   update(dt: number, bots: HoleState[], allHoles: HoleState[], city: ICity): void;
 }
 
@@ -80,7 +80,7 @@ export interface IHUD {
   setTimer(remainingSeconds: number): void;
   setLeaderboard(holes: readonly HoleState[], playerId: number): void;
   setPlayer(hole: HoleState): void;
-  /** Kurze Punkt-Einblendung an Bildschirmposition (0..1) */
+  /** Brief score pop-up at screen position (0..1) */
   popScore(text: string, screenX: number, screenY: number, color?: string): void;
 }
 
@@ -93,7 +93,7 @@ export interface IMenu {
 
 /** src/audio/AudioSystem.ts */
 export interface IAudioSystem {
-  /** Muss nach User-Geste aufgerufen werden */
+  /** Must be called after a user gesture */
   unlock(): void;
   playSwallow(mass: number): void;
   playGrow(): void;
@@ -109,7 +109,7 @@ export interface IAudioSystem {
 export interface IPostFX {
   render(dt: number): void;
   resize(width: number, height: number): void;
-  /** Kurzer Screen-Shake/Chroma-Puls beim großen Schluck */
+  /** Brief screen shake/chroma pulse on a big swallow */
   pulse(strength: number): void;
 }
 

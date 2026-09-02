@@ -1,28 +1,28 @@
 /**
- * SwallowSystem – Fall-Physik, Verschlucken, Loch-Wachstum und Loch-vs-Loch.
+ * SwallowSystem – fall physics, swallowing, hole growth and hole-vs-hole.
  *
- * Hot-Path-Regel: keine Allokationen pro Frame. Alle Vektoren sind Modul-Temporaries,
- * Fall-Einträge werden aus einem Pool wiederverwendet.
+ * Hot-path rule: no allocations per frame. All vectors are module temporaries,
+ * fall entries are reused from a pool.
  */
 import * as THREE from 'three';
 import { CONFIG } from '../core/config';
 import type { EventBus, HoleState, Prop } from '../core/types';
 import type { ICity, ISwallowSystem } from '../core/contracts';
 
-/** Interner Eintrag für ein fallendes Prop. */
+/** Internal entry for a falling prop. */
 interface FallingEntry {
   prop: Prop;
-  /** Loch, in das gefallen wird (Referenz bleibt auch nach dessen Tod gültig). */
+  /** Hole being fallen into (reference stays valid even after its death). */
   hole: HoleState;
-  /** Ursprüngliche Mesh-Skalierung, damit das Schrumpfen relativ dazu läuft. */
+  /** Original mesh scale so the shrinking runs relative to it. */
   baseScaleX: number;
   baseScaleY: number;
   baseScaleZ: number;
-  /** Tiefe, ab der dieses Prop als verschluckt gilt (negativ). */
+  /** Depth at which this prop counts as swallowed (negative). */
   swallowY: number;
 }
 
-/** Interner Eintrag für ein wackelndes (zu großes) Prop. */
+/** Internal entry for a wobbling (too large) prop. */
 interface WobbleEntry {
   prop: Prop;
   baseRotX: number;
@@ -32,15 +32,15 @@ interface WobbleEntry {
   touched: boolean;
 }
 
-// Modul-Temporaries (keine Allokationen im Hot-Path)
+// Module temporaries (no allocations in the hot path)
 
-/** Punkte, die der Wachstumskurve nach zu einem Radius gehören (Umkehrfunktion). */
+/** Points that correspond to a radius according to the growth curve (inverse function). */
 export function scoreForRadius(radius: number): number {
   const d = Math.max(0, radius - CONFIG.holeStartRadius);
   return Math.pow(d / CONFIG.growthCoef, 1 / CONFIG.growthExponent);
 }
 
-/** Radius nach Aufnahme von `points` – inkrementell, damit Respawns korrekt bleiben. */
+/** Radius after absorbing `points` – incremental so respawns stay correct. */
 export function growRadius(radius: number, points: number): number {
   const s = scoreForRadius(radius) + points;
   return Math.min(CONFIG.holeMaxRadius, CONFIG.holeStartRadius + CONFIG.growthCoef * Math.pow(s, CONFIG.growthExponent));
@@ -50,15 +50,15 @@ const tmpNear: Prop[] = [];
 const tmpOffset = new THREE.Vector3();
 const tmpDir = new THREE.Vector3();
 
-/** Sichtbare Höhe der Loch-Innenwand – Props müssen darunter verschwinden. */
+/** Visible height of the hole's inner wall – props must vanish below it. */
 const WALL_HEIGHT = 8;
-/** Feder-Konstante für die horizontale Zentrierung fallender Props. */
+/** Spring constant for horizontally centering falling props. */
 const CENTER_SPRING = 30;
-/** Horizontale Dämpfung. */
+/** Horizontal damping. */
 const CENTER_DAMPING = 6;
-/** Zielskalierung am Grund („eingesaugt“). */
+/** Target scale at the bottom ("sucked in"). */
 const BOTTOM_SCALE = 0.6;
-/** Wackel-Amplitude in rad (~2°). */
+/** Wobble amplitude in rad (~2°). */
 const WOBBLE_AMPLITUDE = 0.035;
 const WOBBLE_FREQ = 14;
 
@@ -67,12 +67,12 @@ export class SwallowSystem implements ISwallowSystem {
   private readonly fallingPool: FallingEntry[] = [];
   private readonly wobbling: WobbleEntry[] = [];
   private readonly wobblePool: WobbleEntry[] = [];
-  /** Radius beim letzten `grow`-Event pro Loch-ID (Throttling). */
+  /** Radius at the last `grow` event per hole ID (throttling). */
   private readonly lastGrowRadius = new Map<number, number>();
 
   update(dt: number, holes: HoleState[], city: ICity, bus: EventBus): void {
     if (dt <= 0) return;
-    // Frame-Grenze: sehr große dt (Tab-Wechsel) würden Props durch den Boden schießen.
+    // Frame cap: very large dt (tab switch) would shoot props through the floor.
     const step = Math.min(dt, 1 / 20);
 
     this.detectFalls(holes, city);
@@ -82,7 +82,7 @@ export class SwallowSystem implements ISwallowSystem {
     this.holeVsHole(holes, bus);
   }
 
-  /** Setzt alle internen Zustände zurück (neue Runde). Props/Meshes werden nicht angefasst. */
+  /** Resets all internal state (new round). Props/meshes are not touched. */
   reset(): void {
     for (const e of this.falling) this.fallingPool.push(e);
     this.falling.length = 0;
@@ -95,13 +95,13 @@ export class SwallowSystem implements ISwallowSystem {
     this.lastGrowRadius.clear();
   }
 
-  /** Anzahl aktuell fallender Props (Debug/HUD). */
+  /** Number of currently falling props (debug/HUD). */
   get fallingCount(): number {
     return this.falling.length;
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // Phase 1: Idle-Props gegen Löcher prüfen
+  // Phase 1: check idle props against holes
   // ─────────────────────────────────────────────────────────────────────────
   private detectFalls(holes: HoleState[], city: ICity): void {
     for (let h = 0; h < holes.length; h++) {
@@ -121,12 +121,12 @@ export class SwallowSystem implements ISwallowSystem {
         const dist = Math.sqrt(dx * dx + dz * dz);
 
         if (prop.radius <= hr * 1.02) {
-          // Passt: fällt, sobald der Großteil der Grundfläche über dem Nichts hängt
+          // Fits: falls as soon as most of the footprint hangs over the void
           if (dist < hr + prop.radius * 0.25) {
             this.startFalling(prop, hole, dx, dz, dist);
           }
         } else if (prop.radius <= hr * 1.4 && dist < prop.radius) {
-          // Knapp zu groß: leichtes Wackeln als Feedback („fast!“)
+          // Slightly too large: gentle wobble as feedback ("almost!")
           this.touchWobble(prop);
         }
       }
@@ -137,14 +137,14 @@ export class SwallowSystem implements ISwallowSystem {
     prop.state = 'falling';
     prop.fallingInto = hole.id;
 
-    // Sanfter Sog Richtung Loch-Mitte, leichter Anfangs-Fall
+    // Gentle pull toward the hole center, slight initial fall
     const pull = 1.5 + Math.random() * 1.0;
     if (dist > 1e-4) {
       prop.velocity.set((-dx / dist) * pull, -0.5, (-dz / dist) * pull);
     } else {
       prop.velocity.set(0, -0.5, 0);
     }
-    // Zufälliges Taumeln – große Objekte drehen sich träger
+    // Random tumbling – large objects rotate more sluggishly
     const tumble = 1.6 / (1 + prop.radius * 0.5);
     prop.angularVelocity.set(
       (Math.random() - 0.5) * 2 * tumble,
@@ -152,7 +152,7 @@ export class SwallowSystem implements ISwallowSystem {
       (Math.random() - 0.5) * 2 * tumble,
     );
 
-    // Wackeln beenden, falls es gerade wackelte
+    // Stop wobbling if it was wobbling
     this.removeWobble(prop);
 
     const entry = this.fallingPool.pop() ?? ({} as FallingEntry);
@@ -161,7 +161,7 @@ export class SwallowSystem implements ISwallowSystem {
     entry.baseScaleX = prop.mesh.scale.x;
     entry.baseScaleY = prop.mesh.scale.y;
     entry.baseScaleZ = prop.mesh.scale.z;
-    // Tief genug, dass auch die Oberkante unter der sichtbaren Wand liegt
+    // Deep enough that even the top edge ends up below the visible wall
     entry.swallowY = Math.min(
       CONFIG.swallowDepth,
       -hole.radius * 2,
@@ -171,7 +171,7 @@ export class SwallowSystem implements ISwallowSystem {
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // Phase 2: Fallende Props simulieren
+  // Phase 2: simulate falling props
   // ─────────────────────────────────────────────────────────────────────────
   private simulateFalling(dt: number, city: ICity, bus: EventBus): void {
     const g = CONFIG.gravity;
@@ -184,10 +184,10 @@ export class SwallowSystem implements ISwallowSystem {
       const pos = mesh.position;
       const vel = prop.velocity;
 
-      // Gravitation
+      // Gravity
       vel.y -= g * dt;
 
-      // Horizontale Feder zur AKTUELLEN Loch-Position (Löcher bewegen sich!)
+      // Horizontal spring toward the CURRENT hole position (holes move!)
       tmpOffset.set(pos.x - hole.position.x, 0, pos.z - hole.position.z);
       vel.x += (-CENTER_SPRING * tmpOffset.x - CENTER_DAMPING * vel.x) * dt;
       vel.z += (-CENTER_SPRING * tmpOffset.z - CENTER_DAMPING * vel.z) * dt;
@@ -197,7 +197,7 @@ export class SwallowSystem implements ISwallowSystem {
       pos.y += vel.y * dt;
       pos.z += vel.z * dt;
 
-      // Unter dem Boden: Offset auf den Loch-Innenraum klemmen, damit nichts durch den Rand ragt
+      // Below ground: clamp the offset to the hole interior so nothing pokes through the rim
       if (pos.y < 0) {
         const maxOff = Math.max(0, hole.radius - prop.radius * 0.5);
         tmpOffset.set(pos.x - hole.position.x, 0, pos.z - hole.position.z);
@@ -206,7 +206,7 @@ export class SwallowSystem implements ISwallowSystem {
           const k = offLen > 1e-6 ? maxOff / offLen : 0;
           pos.x = hole.position.x + tmpOffset.x * k;
           pos.z = hole.position.z + tmpOffset.z * k;
-          // Radialgeschwindigkeit nach außen kappen
+          // Cap outward radial velocity
           if (offLen > 1e-6) {
             tmpDir.copy(tmpOffset).multiplyScalar(1 / offLen);
             const radial = vel.x * tmpDir.x + vel.z * tmpDir.z;
@@ -218,19 +218,19 @@ export class SwallowSystem implements ISwallowSystem {
         }
       }
 
-      // Taumeln
+      // Tumbling
       mesh.rotation.x += prop.angularVelocity.x * dt;
       mesh.rotation.y += prop.angularVelocity.y * dt;
       mesh.rotation.z += prop.angularVelocity.z * dt;
 
-      // Schrumpfen („eingesaugt“) – linear über die Falltiefe
+      // Shrinking ("sucked in") – linear over the fall depth
       const t = THREE.MathUtils.clamp(pos.y / entry.swallowY, 0, 1);
       const s = 1 - (1 - BOTTOM_SCALE) * t;
       mesh.scale.set(entry.baseScaleX * s, entry.baseScaleY * s, entry.baseScaleZ * s);
 
       city.updateProp(prop);
 
-      // Verschluckt?
+      // Swallowed?
       if (pos.y < entry.swallowY) {
         this.swallow(entry, city, bus);
         // swap-remove
@@ -247,24 +247,24 @@ export class SwallowSystem implements ISwallowSystem {
     prop.state = 'swallowed';
     prop.velocity.set(0, 0, 0);
     prop.angularVelocity.set(0, 0, 0);
-    // Mesh-Skalierung zurücksetzen, falls die City das Mesh recycelt
+    // Reset mesh scale in case the city recycles the mesh
     prop.mesh.scale.set(entry.baseScaleX, entry.baseScaleY, entry.baseScaleZ);
     city.removeProp(prop);
 
-    // Gestorbene Löcher schlucken still (kein Score, keine Events)
+    // Dead holes swallow silently (no score, no events)
     if (!hole.alive) return;
 
     const points = Math.max(1, Math.round(prop.mass));
     hole.score += points;
-    // Flächenbasiertes Wachstum: die Lochfläche wächst proportional zur Masse.
-    // Dadurch wachsen kleine Löcher spürbar, große nur noch langsam.
+    // Area-based growth: the hole area grows proportionally to the mass.
+    // Small holes therefore grow noticeably, large ones only slowly.
     hole.targetRadius = growRadius(hole.targetRadius, points);
     bus.emit('swallow', { hole, prop });
     bus.emit('scoreChanged', { hole });
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // Phase 3: Wackeln knapp zu großer Props (reine Politur)
+  // Phase 3: wobble of slightly too large props (pure polish)
   // ─────────────────────────────────────────────────────────────────────────
   private touchWobble(prop: Prop): void {
     for (let i = 0; i < this.wobbling.length; i++) {
@@ -273,7 +273,7 @@ export class SwallowSystem implements ISwallowSystem {
         return;
       }
     }
-    // Begrenzen – mehr als eine Handvoll wackelt sowieso nie gleichzeitig sichtbar
+    // Cap it – more than a handful never wobble visibly at the same time anyway
     if (this.wobbling.length >= 24) return;
     const w = this.wobblePool.pop() ?? ({} as WobbleEntry);
     w.prop = prop;
@@ -305,8 +305,8 @@ export class SwallowSystem implements ISwallowSystem {
       const w = this.wobbling[i];
       const mesh = w.prop.mesh;
 
-      // Prop wurde inzwischen verschluckt/fällt → sofort aufräumen (Rotation NICHT zurücksetzen,
-      // wenn es fällt, das erledigt startFalling bereits)
+      // Prop has since been swallowed / is falling → clean up immediately (do NOT reset
+      // the rotation if it is falling, startFalling already handles that)
       if (w.prop.state !== 'idle') {
         const last = this.wobbling.length - 1;
         this.wobbling[i] = this.wobbling[last];
@@ -336,7 +336,7 @@ export class SwallowSystem implements ISwallowSystem {
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // Phase 4: Weiches Wachstum
+  // Phase 4: smooth growth
   // ─────────────────────────────────────────────────────────────────────────
   private growHoles(dt: number, holes: HoleState[], bus: EventBus): void {
     const k = 1 - Math.exp(-4 * dt);
@@ -350,7 +350,7 @@ export class SwallowSystem implements ISwallowSystem {
       }
       hole.radius += diff * k;
 
-      // Throttled `grow`-Event: nur bei >1 % Änderung seit dem letzten Event
+      // Throttled `grow` event: only on >1 % change since the last event
       const last = this.lastGrowRadius.get(hole.id);
       if (last === undefined || Math.abs(hole.radius - last) > last * 0.01) {
         this.lastGrowRadius.set(hole.id, hole.radius);
@@ -360,7 +360,7 @@ export class SwallowSystem implements ISwallowSystem {
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // Phase 5: Loch frisst Loch
+  // Phase 5: hole eats hole
   // ─────────────────────────────────────────────────────────────────────────
   private holeVsHole(holes: HoleState[], bus: EventBus): void {
     for (let a = 0; a < holes.length; a++) {
@@ -377,10 +377,10 @@ export class SwallowSystem implements ISwallowSystem {
         const dist = Math.sqrt(dx * dx + dz * dz);
         if (dist >= A.radius - B.radius * 0.4) continue;
 
-        // B wird gefressen
+        // B gets eaten
         B.alive = false;
         A.score += Math.floor(B.score * 0.5) + 50;
-        // Halbe Fläche des Opfers übernehmen
+        // Take over half of the victim's area
         A.targetRadius = growRadius(A.targetRadius, Math.floor(scoreForRadius(B.targetRadius) * 0.5));
         bus.emit('holeEaten', { eater: A, victim: B });
         bus.emit('scoreChanged', { hole: A });

@@ -1,11 +1,11 @@
 /**
- * Eingabe: Tastatur (WASD / Pfeile), Maus (linke Taste gedrückt → Richtung zur Bildschirmmitte)
- * und Touch (virtueller Joystick). Liefert einen normalisierten Bewegungsvektor in der XZ-Ebene.
- * Konvention: x = Welt-X (rechts), z = Welt-Z (unten auf dem Bildschirm, Kamera blickt nach -Z).
+ * Input: keyboard (WASD / arrows), mouse (left button held → direction relative to screen center)
+ * and touch (virtual joystick). Provides a normalized movement vector in the XZ plane.
+ * Convention: x = world X (right), z = world Z (down on screen, camera looks toward -Z).
  */
 import type { IInput } from './contracts';
 
-/** Tastencode → (x, z) */
+/** Key code → (x, z) */
 const KEY_MAP: Readonly<Record<string, readonly [number, number]>> = {
   KeyW: [0, -1],
   ArrowUp: [0, -1],
@@ -17,14 +17,14 @@ const KEY_MAP: Readonly<Record<string, readonly [number, number]>> = {
   ArrowRight: [1, 0],
 };
 
-/** Maus: Totzone und Radius für volle Auslenkung (Pixel) */
+/** Mouse: dead zone and radius for full deflection (pixels) */
 const MOUSE_DEAD_ZONE = 8;
 const MOUSE_FULL_RADIUS = 120;
-/** Touch-Joystick: maximale Knopf-Auslenkung und Totzone (Pixel) */
+/** Touch joystick: maximum knob deflection and dead zone (pixels) */
 const JOY_RADIUS = 50;
 const JOY_DEAD_ZONE = 4;
 
-/** Selektor für UI-Elemente, deren Eingaben nicht als Spielsteuerung gelten */
+/** Selector for UI elements whose input does not count as game controls */
 const UI_SELECTOR = 'button, input, select, textarea, label, a, .menu';
 
 export class Input implements IInput {
@@ -46,7 +46,7 @@ export class Input implements IInput {
   private readonly disposers: Array<() => void> = [];
 
   constructor(private readonly canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
-    // Virtueller Joystick (CSS-Klassen kommen aus ui.css, Positionierung inline)
+    // Virtual joystick (CSS classes come from ui.css, positioning inline)
     this.joyBase = document.createElement('div');
     this.joyBase.className = 'joystick-base';
     this.joyBase.style.position = 'fixed';
@@ -81,7 +81,7 @@ export class Input implements IInput {
     this.listen(window, 'touchcancel', this.onTouchEnd, { passive: false });
   }
 
-  /** true, sobald irgendeine Eingabe eine Bewegung erzeugt */
+  /** true as soon as any input produces movement */
   get active(): boolean {
     return this.move.x !== 0 || this.move.z !== 0;
   }
@@ -97,7 +97,7 @@ export class Input implements IInput {
     this.move.z = 0;
   }
 
-  // ---------------------------------------------------------------- Helfer
+  // --------------------------------------------------------------- Helpers
 
   private listen<K extends keyof WindowEventMap>(
     target: Window,
@@ -132,7 +132,7 @@ export class Input implements IInput {
     this.centre.y = r.top + r.height * 0.5;
   }
 
-  /** Priorität: Touch > Maus > Tastatur */
+  /** Priority: touch > mouse > keyboard */
   private recompute(): void {
     if (this.touchId !== null) {
       this.move.x = this.touchVec.x;
@@ -171,7 +171,7 @@ export class Input implements IInput {
     this.move.z = z;
   }
 
-  // ------------------------------------------------------------- Tastatur
+  // ------------------------------------------------------------- Keyboard
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     if (!(e.code in KEY_MAP)) return;
@@ -194,7 +194,7 @@ export class Input implements IInput {
     this.recompute();
   };
 
-  // ----------------------------------------------------------------- Maus
+  // ---------------------------------------------------------------- Mouse
 
   private readonly onPointerDown = (e: PointerEvent): void => {
     if (e.pointerType === 'touch' || e.button !== 0) return;

@@ -1,6 +1,6 @@
 /**
- * Particles – ein einzelnes THREE.Points mit vorallokiertem Pool (Staubwolke beim Verschlucken).
- * Keine Allokationen pro Frame: alle Zustände liegen in Float32Arrays.
+ * Particles – a single THREE.Points with a preallocated pool (dust cloud when swallowing).
+ * No allocations per frame: all state lives in Float32Arrays.
  */
 import * as THREE from 'three';
 import type { IParticles } from '../core/contracts';
@@ -18,10 +18,10 @@ varying vec3 vColor;
 varying float vAlpha;
 void main() {
   vColor = aColor;
-  // Weich ein- und ausblenden
+  // Fade in and out smoothly
   vAlpha = smoothstep(0.0, 0.12, aLife) * smoothstep(0.0, 0.6, aLife);
   if (aLife <= 0.0) {
-    gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // außerhalb des Clip-Raums
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // outside the clip space
     gl_PointSize = 0.0;
     return;
   }
@@ -76,7 +76,7 @@ export class Particles implements IParticles {
     geo.setAttribute('aColor', this.colAttr);
     geo.setAttribute('aSize', this.sizeAttr);
     geo.setAttribute('aLife', this.lifeAttr);
-    // Tote Partikel weit weg parken
+    // Park dead particles far away
     for (let i = 0; i < POOL_SIZE; i++) this.positions[i * 3 + 1] = -9999;
 
     this.material = new THREE.ShaderMaterial({
@@ -123,7 +123,7 @@ export class Particles implements IParticles {
       this.velocities[i3 + 1] = up;
       this.velocities[i3 + 2] = sa * outward;
 
-      // Leichte Farbvariation, etwas Richtung Weiß für den Glitzer-Effekt
+      // Slight color variation, nudged toward white for the sparkle effect
       const tint = 0.75 + Math.random() * 0.45;
       const white = Math.random() * 0.25;
       this.colors[i3] = Math.min(1, r * tint + white);
@@ -169,7 +169,7 @@ export class Particles implements IParticles {
       pos[i3] += vel[i3] * dt;
       pos[i3 + 1] += vel[i3 + 1] * dt;
       pos[i3 + 2] += vel[i3 + 2] * dt;
-      // Boden nicht durchdringen: sanft auf dem Boden ausrollen
+      // Don't penetrate the ground: roll out gently on the floor
       if (pos[i3 + 1] < 0.05) {
         pos[i3 + 1] = 0.05;
         vel[i3 + 1] *= -0.25;
@@ -185,17 +185,17 @@ export class Particles implements IParticles {
 
   // ---------- Extras ----------
 
-  /** Anzahl aktuell lebender Partikel (Debug/Statistik). */
+  /** Number of currently alive particles (debug/stats). */
   get alive(): number {
     return this.aliveCount;
   }
 
-  /** Pixel-Ratio nach Resize aktualisieren (beeinflusst Punktgröße). */
+  /** Update the pixel ratio after a resize (affects point size). */
   setPixelRatio(pr: number): void {
     this.material.uniforms.uPixelRatio.value = Math.min(pr, 2);
   }
 
-  /** Alle Partikel sofort verwerfen (z. B. bei Rundenneustart). */
+  /** Discard all particles immediately (e.g. on round restart). */
   clear(): void {
     this.lives.fill(0);
     this.sizes.fill(0);

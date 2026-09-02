@@ -1,30 +1,30 @@
 /**
- * Visuelle Darstellung eines Lochs.
+ * Visual representation of a hole.
  *
- * Aufbau (alles unter `object`, das jeden Frame auf state.position gesetzt wird):
- *   scaled (x/z-Skalierung = animierter Radius, Geometrie ist einheitsgroß)
- *     ├─ wall        Innenwand, offener Zylinder, BackSide, Farbverlauf → Schwarz + Swirl
- *     ├─ cap         schwarze Bodenplatte
- *     ├─ shadowRing  weicher dunkler Ring außerhalb der Kante (erdet das Loch)
- *     ├─ glowRing    breiter, schwacher Farbring (Glow)
- *     └─ rim         dünner, leuchtender Farbring in state.color
- *   label            Sprite mit Namen (nicht mitskaliert, immer sichtbar)
+ * Structure (everything under `object`, which is set to state.position every frame):
+ *   scaled (x/z scale = animated radius, geometry is unit-sized)
+ *     ├─ wall        inner wall, open cylinder, BackSide, gradient → black + swirl
+ *     ├─ cap         black floor plate
+ *     ├─ shadowRing  soft dark ring outside the edge (grounds the hole)
+ *     ├─ glowRing    wide, faint color ring (glow)
+ *     └─ rim         thin, glowing color ring in state.color
+ *   label            sprite with the name (not scaled, always visible)
  */
 import * as THREE from 'three';
 import { CONFIG } from '../core/config';
 import type { HoleState } from '../core/types';
 import type { IHoleVisual } from '../core/contracts';
 
-/* ---------------------------------------------------------- Konstanten ---- */
+/* ----------------------------------------------------------- Constants ---- */
 
 const WALL_DEPTH = 8;
 const WALL_SEGMENTS = 48;
 const RING_SEGMENTS = 64;
-/** Höhe der flachen Ringe – knapp über Gehweg-Ebene (≈0.15), damit nichts z-fightet */
+/** Height of the flat rings – just above sidewalk level (≈0.15) so nothing z-fights */
 const RING_Y = 0.18;
 const SHADOW_Y = RING_Y - 0.012;
 const GLOW_Y = RING_Y - 0.004;
-/** Animations-Response der Radius-Interpolation (1/s) */
+/** Animation response of the radius interpolation (1/s) */
 const RADIUS_RESPONSE = 8;
 
 /* -------------------------------------------------------------- Shader ---- */
@@ -47,16 +47,16 @@ varying vec2 vUv;
 varying vec3 vPos;
 
 void main() {
-  // vUv.y: 1 = oben (Kante), 0 = unten (Boden)
+  // vUv.y: 1 = top (edge), 0 = bottom (floor)
   float t = vUv.y;
 
-  // Kante: kurzer heller Saum, dann in Innenfarbe, dann in Schwarz
+  // Edge: short bright lip, then into inner color, then into black
   float lip = smoothstep(0.90, 1.0, t);
   float mid = smoothstep(0.25, 0.85, t);
   vec3 col = mix(vec3(0.0), uInnerColor, mid);
   col = mix(col, uLipColor, lip * 0.85);
 
-  // dezente, langsam rotierende Streifen (nur im oberen Bereich sichtbar)
+  // subtle, slowly rotating streaks (only visible in the upper area)
   float ang = atan(vPos.x, vPos.z);
   float swirl = sin(ang * 7.0 + vPos.y * 1.6 - uTime * 0.7) * 0.5 + 0.5;
   swirl *= sin(ang * 3.0 - vPos.y * 0.8 + uTime * 0.35) * 0.5 + 0.5;
@@ -118,15 +118,15 @@ function makeLabelCanvas(name: string, color: THREE.Color): HTMLCanvasElement {
   const cx = canvas.width / 2;
   const cy = canvas.height / 2 - 8;
 
-  // Umriss
+  // Outline
   ctx.lineWidth = 12;
   ctx.strokeStyle = 'rgba(8, 10, 16, 0.9)';
   ctx.strokeText(text, cx, cy);
-  // Füllung
+  // Fill
   ctx.fillStyle = '#ffffff';
   ctx.fillText(text, cx, cy);
 
-  // Farbbalken in Lochfarbe
+  // Color bar in hole color
   const width = Math.min(ctx.measureText(text).width, canvas.width - 40);
   ctx.fillStyle = `#${color.getHexString()}`;
   ctx.shadowColor = `#${color.getHexString()}`;
@@ -140,7 +140,7 @@ function makeLabelCanvas(name: string, color: THREE.Color): HTMLCanvasElement {
   return canvas;
 }
 
-/* -------------------------------------------------------------- Klasse ---- */
+/* --------------------------------------------------------------- Class ---- */
 
 export class HoleVisual implements IHoleVisual {
   readonly object: THREE.Group;
@@ -176,7 +176,7 @@ export class HoleVisual implements IHoleVisual {
     this.scaled.scale.set(this.visRadius, 1, this.visRadius);
     this.object.add(this.scaled);
 
-    // --- Innenwand
+    // --- Inner wall
     this.wallGeo = new THREE.CylinderGeometry(1, 0.85, WALL_DEPTH, WALL_SEGMENTS, 1, true);
     const lip = new THREE.Color(CONFIG.colors.ground).lerp(new THREE.Color(CONFIG.colors.holeInner), 0.45);
     this.wallMat = new THREE.ShaderMaterial({
@@ -196,7 +196,7 @@ export class HoleVisual implements IHoleVisual {
     wall.frustumCulled = false;
     this.scaled.add(wall);
 
-    // --- Bodenplatte
+    // --- Floor plate
     this.capGeo = new THREE.CircleGeometry(0.86, WALL_SEGMENTS);
     this.capMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
     const cap = new THREE.Mesh(this.capGeo, this.capMat);
@@ -205,7 +205,7 @@ export class HoleVisual implements IHoleVisual {
     cap.frustumCulled = false;
     this.scaled.add(cap);
 
-    // --- Weicher Schattenring außen
+    // --- Soft shadow ring outside
     this.shadowGeo = new THREE.RingGeometry(0.98, 1.35, RING_SEGMENTS, 1);
     this.shadowMat = new THREE.ShaderMaterial({
       vertexShader: RING_VERTEX,
@@ -228,7 +228,7 @@ export class HoleVisual implements IHoleVisual {
     shadow.frustumCulled = false;
     this.scaled.add(shadow);
 
-    // --- Glow-Ring (breit, schwach, additiv)
+    // --- Glow ring (wide, faint, additive)
     this.glowGeo = new THREE.RingGeometry(1.0, 1.26, RING_SEGMENTS, 1);
     this.glowMat = new THREE.ShaderMaterial({
       vertexShader: RING_VERTEX,
@@ -253,7 +253,7 @@ export class HoleVisual implements IHoleVisual {
     glow.frustumCulled = false;
     this.scaled.add(glow);
 
-    // --- Dünner Farbring (Identität)
+    // --- Thin color ring (identity)
     this.rimGeo = new THREE.RingGeometry(1.0, 1.075, RING_SEGMENTS, 1);
     this.rimMat = new THREE.MeshBasicMaterial({
       color: state.color,
@@ -273,7 +273,7 @@ export class HoleVisual implements IHoleVisual {
     rim.frustumCulled = false;
     this.scaled.add(rim);
 
-    // --- Namens-Label (außerhalb der skalierten Gruppe)
+    // --- Name label (outside the scaled group)
     this.labelMat = new THREE.SpriteMaterial({
       transparent: true,
       depthTest: false,
@@ -294,7 +294,7 @@ export class HoleVisual implements IHoleVisual {
 
     this.object.position.copy(state.position);
 
-    // Radius weich animieren, damit Wachstum sichtbar „atmet"
+    // Animate the radius smoothly so growth visibly "breathes"
     const k = 1 - Math.exp(-RADIUS_RESPONSE * dt);
     this.visRadius += (state.radius - this.visRadius) * k;
     this.scaled.scale.set(this.visRadius, 1, this.visRadius);
@@ -302,13 +302,13 @@ export class HoleVisual implements IHoleVisual {
     this.time += dt;
     this.wallMat.uniforms.uTime.value = this.time;
 
-    // Rim-Puls: dezent, leicht schneller wenn das Loch wächst
+    // Rim pulse: subtle, slightly faster while the hole is growing
     const growing = Math.abs(state.radius - this.visRadius) > 0.01;
     const pulse = Math.sin(this.time * (growing ? 6 : 2.4)) * 0.5 + 0.5;
     this.rimMat.opacity = 0.72 + pulse * 0.26;
     this.glowMat.uniforms.uOpacity.value = 0.16 + pulse * 0.12;
 
-    // Farbe nachziehen (billig; erlaubt Farbwechsel zur Laufzeit)
+    // Sync color (cheap; allows color changes at runtime)
     this.rimMat.color.copy(state.color);
     (this.glowMat.uniforms.uColor.value as THREE.Color).copy(state.color);
 
@@ -334,7 +334,7 @@ export class HoleVisual implements IHoleVisual {
     this.object.removeFromParent();
   }
 
-  /* ---------------------------------------------------------- intern ---- */
+  /* -------------------------------------------------------- internal ---- */
 
   private refreshLabel(state: HoleState): void {
     this.labelName = state.name;
@@ -351,7 +351,7 @@ export class HoleVisual implements IHoleVisual {
 
   private placeLabel(): void {
     const r = this.visRadius;
-    // Label wächst leicht mit dem Radius mit, damit es beim Herauszoomen lesbar bleibt
+    // Label grows slightly with the radius so it stays readable when zooming out
     const h = 1.1 + r * 0.22;
     this.label.scale.set(h * 4, h, 1);
     this.label.position.set(0, 1.5 + r * 0.3, -r * 0.15);

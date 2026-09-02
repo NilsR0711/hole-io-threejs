@@ -1,6 +1,6 @@
 /**
- * Game: State-Machine (menu → playing → gameover) und Game-Loop.
- * Steckt alle Module über die Verträge aus contracts.ts zusammen.
+ * Game: state machine (menu → playing → gameover) and game loop.
+ * Wires all modules together via the contracts in contracts.ts.
  */
 import * as THREE from 'three';
 import { CONFIG } from './config';
@@ -16,23 +16,23 @@ import { HUD, Menu } from '../ui';
 import { AudioSystem } from '../audio';
 import { PostFX, Particles } from '../fx';
 
-/** Maximaler Zeitschritt pro Frame (Sekunden) */
+/** Maximum time step per frame (seconds) */
 const MAX_DT = 1 / 30;
-/** Aktualisierungsintervall der Rangliste (Sekunden, 5 Hz) */
+/** Leaderboard refresh interval (seconds, 5 Hz) */
 const LEADERBOARD_INTERVAL = 0.2;
-/** Verzögerung zwischen Spieler-Tod und Game-Over (Sekunden) */
+/** Delay between player death and game over (seconds) */
 const PLAYER_DEATH_DELAY = 1;
-/** Verzögerung bis ein Bot neu spawnt (Sekunden) */
+/** Delay before a bot respawns (seconds) */
 const BOT_RESPAWN_DELAY = 3;
-/** Mindestabstand zwischen zwei Wachstums-Sounds (Sekunden) */
+/** Minimum gap between two growth sounds (seconds) */
 const GROW_SOUND_INTERVAL = 0.5;
-/** Hörweite für Schluck-Geräusche fremder Löcher (Welt-Einheiten) */
+/** Audible range for swallow sounds of other holes (world units) */
 const SWALLOW_AUDIO_RANGE = 40;
-/** Menü-Orbit */
+/** Menu orbit */
 const MENU_ORBIT_RADIUS = 40;
 const MENU_ORBIT_HEIGHT = 30;
 const MENU_ORBIT_SPEED = 0.12;
-/** Boden-Layer-Erkennung: Meshes flacher als dieser Wert bekommen den Loch-Shader */
+/** Ground layer detection: meshes flatter than this value get the hole shader */
 const GROUND_LAYER_MAX_HEIGHT = 0.4;
 
 export class Game {
@@ -44,14 +44,14 @@ export class Game {
   private readonly particles: IParticles;
   private fallbackLight: THREE.DirectionalLight | null = null;
 
-  // ----------------------------------------------------------------- Welt
+  // ---------------------------------------------------------------- World
   private city: City;
   private groundMaterial: GroundMaterial;
   private readonly patchedMaterials = new Set<THREE.Material>();
-  /** Alles, was die City in die Szene gehängt hat (Root, Boden, Lichter) – für den Reset */
+  /** Everything the City added to the scene (root, ground, lights) – for the reset */
   private readonly cityObjects: THREE.Object3D[] = [];
 
-  // -------------------------------------------------------------- Systeme
+  // -------------------------------------------------------------- Systems
   private readonly input: Input;
   private readonly playerController: IPlayerController;
   private readonly swallow: ISwallowSystem;
@@ -61,15 +61,15 @@ export class Game {
   private readonly audio: IAudioSystem;
   private readonly bus = new EventBus();
 
-  // -------------------------------------------------------------- Zustand
+  // ---------------------------------------------------------------- State
   private phase: GamePhase = 'menu';
   private player: HoleState | null = null;
   private readonly holes: HoleState[] = [];
   private readonly botHoles: HoleState[] = [];
   private readonly visuals: IHoleVisual[] = [];
-  /** Respawn-Countdown pro Bot (parallel zu botHoles), 0 = aktiv */
+  /** Respawn countdown per bot (parallel to botHoles), 0 = active */
   private readonly botRespawnTimers: number[] = [];
-  /** Wiederverwendete Arbeitslisten (keine Allokation im Frame) */
+  /** Reused working lists (no allocation per frame) */
   private readonly aliveHoles: HoleState[] = [];
   private readonly aliveBots: HoleState[] = [];
   private readonly sortedHoles: HoleState[] = [];
@@ -81,7 +81,7 @@ export class Game {
   private lastGrowSound = -Infinity;
   private menuAngle = 0;
   private roundSeed = 1;
-  private lastPlayerName = 'Spieler';
+  private lastPlayerName = 'Player';
   private lastPlayerColor = 0xff5c8a;
 
   // ---------------------------------------------------------------- Loop
@@ -89,7 +89,7 @@ export class Game {
   private rafId = 0;
   private running = false;
 
-  // Hilfsobjekte für den Frame
+  // Helper objects for the frame
   private readonly screenPos = { x: 0, y: 0 };
   private readonly tmpVec = new THREE.Vector3();
   private readonly bbox = new THREE.Box3();
@@ -105,18 +105,18 @@ export class Game {
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-    // Szene
+    // Scene
     this.scene.background = new THREE.Color(CONFIG.colors.sky);
     this.scene.fog = new THREE.Fog(CONFIG.colors.sky, CONFIG.colors.fogNear, CONFIG.colors.fogFar);
 
     this.cameraRig = new CameraRig(window.innerWidth / Math.max(1, window.innerHeight));
 
-    // Welt
+    // World
     this.city = this.createCity();
     this.groundMaterial = new GroundMaterial();
     this.attachCity();
 
-    // Systeme
+    // Systems
     this.input = new Input(canvas, uiRoot);
     this.playerController = new PlayerController(this.input);
     this.swallow = new SwallowSystem();
@@ -142,10 +142,10 @@ export class Game {
   }
 
   // ======================================================================
-  // Öffentliche API
+  // Public API
   // ======================================================================
 
-  /** Bootet ins Menü und startet den Render-Loop */
+  /** Boots into the menu and starts the render loop */
   start(): void {
     if (this.running) return;
     this.running = true;
@@ -165,7 +165,7 @@ export class Game {
   }
 
   // ======================================================================
-  // Phasen
+  // Phases
   // ======================================================================
 
   private setPhase(phase: GamePhase): void {
@@ -173,7 +173,7 @@ export class Game {
     this.bus.emit('phase', { phase });
   }
 
-  /** Menü: Stadt lebt mit Bots weiter, Kamera kreist um die Stadtmitte */
+  /** Menu: the city keeps living with bots, camera orbits the city center */
   private enterMenu(): void {
     this.setPhase('menu');
     this.hud.hide();
@@ -182,7 +182,7 @@ export class Game {
   }
 
   private startRound(playerName: string, colorHex: number): void {
-    this.lastPlayerName = playerName.trim() || 'Spieler';
+    this.lastPlayerName = playerName.trim() || 'Player';
     this.lastPlayerColor = colorHex;
 
     this.audio.unlock();
@@ -197,7 +197,7 @@ export class Game {
     this.playerDeathTimer = -1;
     this.lastGrowSound = -Infinity;
 
-    // Kamera weich vom Menü-Orbit zum Spieler ziehen
+    // Smoothly pull the camera from the menu orbit to the player
     this.tmpVec.set(0, 0, 0);
     this.cameraRig.sync(this.tmpVec, this.player ? this.player.radius : CONFIG.holeStartRadius);
 
@@ -236,10 +236,10 @@ export class Game {
   }
 
   // ======================================================================
-  // Welt-Aufbau
+  // World setup
   // ======================================================================
 
-  /** Baut Stadt, Löcher und Visuals neu auf – der robusteste Reset. */
+  /** Rebuilds city, holes and visuals – the most robust reset. */
   private buildWorld(withPlayer: boolean): void {
     this.clearHoles();
     this.rebuildCity();
@@ -311,7 +311,7 @@ export class Game {
     this.attachCity();
   }
 
-  /** Erzeugt die Stadt und merkt sich alle Objekte, die sie der Szene hinzugefügt hat */
+  /** Creates the city and remembers all objects it added to the scene */
   private createCity(): City {
     const before = new Set(this.scene.children);
     const city = new City(this.scene, this.roundSeed);
@@ -321,7 +321,7 @@ export class Game {
     return city;
   }
 
-  /** Stadt in die Szene hängen, Loch-Shader auf Boden-Layer anwenden, Licht sicherstellen */
+  /** Attach the city to the scene, apply the hole shader to ground layers, ensure lighting */
   private attachCity(): void {
     if (!this.city.root.parent) this.scene.add(this.city.root);
     if (!this.city.ground.parent) this.scene.add(this.city.ground);
@@ -329,7 +329,7 @@ export class Game {
     this.city.ground.material = this.groundMaterial.material;
     this.city.ground.receiveShadow = true;
 
-    // Flache Meshes (Straßen, Gehwege, Markierungen) bekommen ebenfalls den Loch-Ausschnitt
+    // Flat meshes (roads, sidewalks, markings) also get the hole cutout
     this.city.root.traverse((obj: THREE.Object3D) => {
       if (!(obj instanceof THREE.Mesh) || obj === this.city.ground) return;
       const mesh = obj as THREE.Mesh;
@@ -354,7 +354,7 @@ export class Game {
     return this.bboxSize.y < GROUND_LAYER_MAX_HEIGHT && this.bboxSize.x > 2 && this.bboxSize.z > 2;
   }
 
-  /** Falls die Stadt keine eigenen Lichter mitbringt, ein Standard-Setup ergänzen */
+  /** If the city brings no lights of its own, add a default setup */
   private ensureLighting(): void {
     let hasLight = false;
     this.scene.traverse((o) => {
@@ -436,7 +436,7 @@ export class Game {
 
     if (eater.isPlayer) {
       this.cameraRig.worldToScreen(victim.position, this.screenPos);
-      this.hud.popScore('Loch verschluckt!', this.screenPos.x, this.screenPos.y, `#${eater.color.getHexString()}`);
+      this.hud.popScore('Hole swallowed!', this.screenPos.x, this.screenPos.y, `#${eater.color.getHexString()}`);
       this.postfx.pulse(1);
       this.bus.emit('scoreChanged', { hole: eater });
     }
@@ -450,7 +450,7 @@ export class Game {
     if (!this.running) return;
     this.rafId = requestAnimationFrame(this.frame);
 
-    // rAF pausiert in versteckten Tabs von selbst; dt wird nur geklemmt.
+    // rAF pauses on its own in hidden tabs; dt is only clamped.
     const dt = Math.min(this.clock.getDelta(), MAX_DT);
 
     switch (this.phase) {
@@ -516,7 +516,7 @@ export class Game {
       if (second <= 10 && second > 0) this.audio.playTick();
     }
 
-    // Ende der Runde
+    // End of round
     if (!player.alive) {
       if (this.playerDeathTimer < 0) this.playerDeathTimer = PLAYER_DEATH_DELAY;
       this.playerDeathTimer -= dt;
@@ -527,20 +527,20 @@ export class Game {
   }
 
   private updateGameOver(dt: number): void {
-    // Welt läuft hinter dem Ergebnis-Screen weiter
+    // The world keeps running behind the results screen
     this.simulateBots(dt);
     this.updateVisuals(dt);
     this.particles.update(dt);
     if (this.player) this.cameraRig.update(this.player, dt);
   }
 
-  /** Bots bewegen, Physik/Verschlucken, Boden-Shader, Bot-Respawn */
+  /** Move bots, physics/swallowing, ground shader, bot respawn */
   private simulateBots(dt: number): void {
     this.collectAlive();
     this.bots.update(dt, this.aliveBots, this.aliveHoles, this.city);
     this.swallow.update(dt, this.aliveHoles, this.city, this.bus);
 
-    // Verschluckte Bots nach Verzögerung neu spawnen
+    // Respawn swallowed bots after a delay
     for (let i = 0; i < this.botHoles.length; i++) {
       const bot = this.botHoles[i] as HoleState;
       if (bot.alive) {
@@ -602,13 +602,13 @@ export class Game {
   }
 
   // ======================================================================
-  // Browser-Events
+  // Browser events
   // ======================================================================
 
   private readonly onResize = (): void => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    // Versteckte Tabs/Panes melden 0×0 – das würde Kamera und Composer zerstören
+    // Hidden tabs/panes report 0×0 – that would break the camera and composer
     if (w < 2 || h < 2) return;
     this.renderer.setSize(w, h);
     this.cameraRig.resize(w, h);
@@ -616,7 +616,7 @@ export class Game {
   };
 
   private readonly onVisibility = (): void => {
-    // Nach Rückkehr in den Tab den aufgelaufenen Zeitsprung verwerfen
+    // After returning to the tab, discard the accumulated time jump
     if (!document.hidden) {
       this.clock.getDelta();
       this.onResize();

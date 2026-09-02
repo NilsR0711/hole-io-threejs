@@ -1,34 +1,34 @@
 import type * as THREE from 'three';
 
-/** Kategorie eines verschluckbaren Objekts – bestimmt Punkte & Look. */
+/** Category of a swallowable object – determines points & look. */
 export type PropKind =
   | 'lamp' | 'hydrant' | 'bench' | 'trash' | 'mailbox' | 'tree' | 'bush'
   | 'car' | 'truck' | 'bus'
   | 'house' | 'building' | 'tower' | 'human';
 
-/** Ein Objekt in der Welt, das in ein Loch fallen kann. */
+/** An object in the world that can fall into a hole. */
 export interface Prop {
   id: number;
   kind: PropKind;
   mesh: THREE.Object3D;
-  /** Bounding-Radius auf der XZ-Ebene – muss kleiner als Loch-Radius sein, um zu fallen */
+  /** Bounding radius on the XZ plane – must be smaller than the hole radius to fall */
   radius: number;
-  /** Höhe des Objekts (für Fall-Animation / Tiefe) */
+  /** Height of the object (for fall animation / depth) */
   height: number;
-  /** Masse → Punkte & Wachstum */
+  /** Mass → points & growth */
   mass: number;
-  /** Zustand */
+  /** State */
   state: 'idle' | 'falling' | 'swallowed';
-  /** Loch-ID, in das es fällt */
+  /** ID of the hole it is falling into */
   fallingInto: number | null;
-  /** Fall-Physik */
+  /** Fall physics */
   velocity: THREE.Vector3;
   angularVelocity: THREE.Vector3;
-  /** Referenz auf das Grid-Zellen-Index für Spatial Hashing */
+  /** Reference to the grid cell index for spatial hashing */
   cellKey: string;
 }
 
-/** Ein Loch – Spieler oder Bot. */
+/** A hole – player or bot. */
 export interface HoleState {
   id: number;
   name: string;
@@ -39,14 +39,14 @@ export interface HoleState {
   score: number;
   color: THREE.Color;
   alive: boolean;
-  /** Bewegungsrichtung (normalisiert, y=0) */
+  /** Movement direction (normalized, y=0) */
   dir: THREE.Vector3;
   speed: number;
 }
 
 export type GamePhase = 'menu' | 'playing' | 'gameover';
 
-/** Ereignisse, die der Kern feuert – UI/Audio hören darauf. */
+/** Events fired by the core – UI/audio listen to them. */
 export interface GameEvents {
   swallow: { hole: HoleState; prop: Prop };
   holeEaten: { eater: HoleState; victim: HoleState };
@@ -59,7 +59,7 @@ export interface GameEvents {
 export type EventKey = keyof GameEvents;
 export type Listener<K extends EventKey> = (payload: GameEvents[K]) => void;
 
-/** Minimaler typisierter Event-Bus. */
+/** Minimal typed event bus. */
 export class EventBus {
   private listeners: { [K in EventKey]?: Set<Listener<K>> } = {};
   on<K extends EventKey>(key: K, fn: Listener<K>): () => void {

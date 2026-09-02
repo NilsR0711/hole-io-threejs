@@ -1,14 +1,13 @@
 /**
- * Boden-Material mit Loch-Ausschnitt.
+ * Ground material with hole cutout.
  *
- * Technik: Ein normales MeshStandardMaterial wird per `onBeforeCompile` um ein
- * Uniform-Array `uHoles` (x = Welt-X, y = Welt-Z, z = Radius) erweitert. Der
- * Fragment-Shader verwirft alle Fragmente innerhalb eines Loch-Kreises, dunkelt
- * einen weichen Randbereich ab (Fake-Ambient-Occlusion) und legt ein dezentes
- * prozedurales Muster über den Boden.
+ * Technique: a regular MeshStandardMaterial is extended via `onBeforeCompile` with a
+ * uniform array `uHoles` (x = world X, y = world Z, z = radius). The fragment
+ * shader discards all fragments inside a hole circle, darkens a soft rim area
+ * (fake ambient occlusion) and lays a subtle procedural pattern over the ground.
  *
- * Die Uniform-Objekte werden einmal erzeugt und von ALLEN gepatchten Materialien
- * (Boden, Straßen, Gehwege …) geteilt – ein `setHoles()`-Aufruf aktualisiert alles.
+ * The uniform objects are created once and shared by ALL patched materials
+ * (ground, roads, sidewalks …) – a single `setHoles()` call updates everything.
  */
 import * as THREE from 'three';
 import { CONFIG } from '../core/config';
@@ -17,14 +16,14 @@ import type { IGroundMaterial } from '../core/contracts';
 
 const MAX_HOLES = CONFIG.maxHoles;
 
-/** Faktor, bis zu dem der Rand außerhalb des Radius abgedunkelt wird */
+/** Factor up to which the rim outside the radius is darkened */
 const RIM_FACTOR = 1.12;
-/** Minimale Helligkeit direkt an der Lochkante */
+/** Minimum brightness right at the hole edge */
 const RIM_DARKEN = 0.38;
 
 type CompiledShader = THREE.WebGLProgramParametersWithUniforms;
 
-/** Gemeinsame Uniform-Referenzen – ein Satz für alle gepatchten Materialien */
+/** Shared uniform references – one set for all patched materials */
 interface HoleUniforms {
   uHoles: { value: THREE.Vector4[] };
   uHoleCount: { value: number };
@@ -61,7 +60,7 @@ float holeNoise(vec2 p) {
 }
 `;
 
-/** Discard + Randabdunklung; läuft vor clipping_planes_fragment */
+/** Discard + rim darkening; runs before clipping_planes_fragment */
 const FRAGMENT_CUTOUT = /* glsl */ `
 float holeRimShade = 1.0;
 for (int i = 0; i < HOLE_MAX; i++) {
@@ -75,7 +74,7 @@ for (int i = 0; i < HOLE_MAX; i++) {
 }
 `;
 
-/** Bodenmuster: großflächiges Rauschen + feine Plattenfugen (nur für den Boden) */
+/** Ground pattern: large-scale noise + fine slab seams (ground only) */
 const FRAGMENT_PATTERN = /* glsl */ `
 {
   vec2 p = vHoleWorldPos.xz;
@@ -94,7 +93,7 @@ const FRAGMENT_APPLY_RIM = /* glsl */ `
 diffuseColor.rgb *= holeRimShade;
 `;
 
-/* --------------------------------------------------------------- Klasse ---- */
+/* ---------------------------------------------------------------- Class ---- */
 
 export class GroundMaterial implements IGroundMaterial {
   readonly material: THREE.MeshStandardMaterial;
@@ -118,8 +117,8 @@ export class GroundMaterial implements IGroundMaterial {
   }
 
   /**
-   * Loch-Daten in die gemeinsamen Uniforms schreiben. Nur lebende Löcher zählen,
-   * restliche Slots werden genullt. Keine Allokationen.
+   * Write hole data into the shared uniforms. Only living holes count,
+   * remaining slots are zeroed. No allocations.
    */
   setHoles(holes: readonly HoleState[]): void {
     const arr = this.uniforms.uHoles.value;
@@ -135,11 +134,10 @@ export class GroundMaterial implements IGroundMaterial {
   }
 
   /**
-   * Beliebiges Three-Material (Standard, Lambert, Phong, Basic …) mit dem
-   * Loch-Ausschnitt versehen. Uniforms werden geteilt, sodass `setHoles()`
-   * alle gepatchten Materialien gleichzeitig aktualisiert.
+   * Apply the hole cutout to any Three material (Standard, Lambert, Phong, Basic …).
+   * Uniforms are shared so that `setHoles()` updates all patched materials at once.
    *
-   * @param withPattern Prozedurales Bodenmuster einblenden (nur für den Hauptboden sinnvoll)
+   * @param withPattern Enable the procedural ground pattern (only sensible for the main ground)
    */
   patchMaterial(mat: THREE.Material, withPattern = false): void {
     if (this.patched.has(mat)) return;
@@ -168,12 +166,12 @@ export class GroundMaterial implements IGroundMaterial {
       shader.fragmentShader = frag;
     };
 
-    // Konstanter Key → Programm wird pro Materialtyp genau einmal kompiliert
+    // Constant key → program is compiled exactly once per material type
     mat.customProgramCacheKey = () => cacheKey;
     mat.needsUpdate = true;
   }
 
-  /** Prüft, ob ein Material bereits den Loch-Shader trägt */
+  /** Checks whether a material already carries the hole shader */
   isPatched(mat: THREE.Material): boolean {
     return this.patched.has(mat);
   }
@@ -184,8 +182,8 @@ export class GroundMaterial implements IGroundMaterial {
 }
 
 /**
- * Bequemer Wrapper: Straßen-/Gehweg-Material des World-Moduls mit demselben
- * Loch-Ausschnitt versehen wie den Boden (geteilte Uniforms).
+ * Convenience wrapper: give the world module's road/sidewalk material the same
+ * hole cutout as the ground (shared uniforms).
  */
 export function applyHoleCutout(material: THREE.Material, ground: GroundMaterial): void {
   ground.patchMaterial(material, false);

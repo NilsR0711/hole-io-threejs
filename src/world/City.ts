@@ -1,13 +1,13 @@
 /**
- * Prozedurale Raster-Stadt + Spatial Hash.
+ * Procedural grid city + spatial hash.
  *
- * Aufbau: Blöcke à 22 Einheiten, Straßen 6 Einheiten breit. Der mittlere Block ist ein
- * freier Platz (Spawn). Jeder andere Block bekommt einen Typ (Wohngebiet, Innenstadt,
- * Park, Parkplatz) und wird passend befüllt. Entlang der Straßen stehen Laternen,
- * geparkte Autos, Hydranten, Briefkästen und Passanten; auf den Straßen ein paar Busse/LKW.
+ * Layout: blocks of 22 units, roads 6 units wide. The center block is an open
+ * plaza (spawn). Every other block gets a type (residential, downtown, park,
+ * parking) and is filled accordingly. Along the roads stand lamps, parked cars,
+ * hydrants, mailboxes and pedestrians; on the roads a few buses/trucks.
  *
- * Überlappungen werden bei der Generierung über orientierte Fußabdruck-Rechtecke (SAT)
- * vermieden; zur Laufzeit dient der Spatial Hash (Zellgröße 8) für schnelle Umkreisabfragen.
+ * Overlaps are avoided during generation via oriented footprint rectangles (SAT);
+ * at runtime the spatial hash (cell size 8) serves fast proximity queries.
  */
 import * as THREE from 'three';
 import { CONFIG } from '../core/config';
@@ -19,18 +19,18 @@ const BLOCK = 22;
 const ROAD = 6;
 const SIDEWALK = 1.5;
 const CELL = 8;
-/** Innenbereich eines Blocks (halbe Kantenlänge), in dem Objekte stehen dürfen */
+/** Interior of a block (half edge length) where objects may be placed */
 const INTERIOR = BLOCK / 2 - SIDEWALK - 0.5;
-/** Kreis um den Ursprung, der komplett frei bleibt (Spieler-Spawn) */
+/** Circle around the origin that stays completely clear (player spawn) */
 const PLAZA_CLEAR = 7;
-/** Sicherheitsabstand zwischen Fußabdrücken bei der Platzierung */
+/** Safety margin between footprints during placement */
 const PLACE_MARGIN = 0.3;
-/** Größter Prop-Radius (Turm 10×10 → ~7.1); bestimmt den Suchbereich im Hash */
+/** Largest prop radius (tower 10×10 → ~7.1); determines the search range in the hash */
 const MAX_PROP_RADIUS = 7.5;
 
 type BlockType = 'residential' | 'downtown' | 'park' | 'parking' | 'plaza';
 
-/** Orientiertes Rechteck (nur für die Generierung) */
+/** Oriented rectangle (generation only) */
 interface Footprint {
   x: number;
   z: number;
@@ -39,7 +39,7 @@ interface Footprint {
   rot: number;
 }
 
-/** mulberry32 – kleiner, schneller, deterministischer PRNG */
+/** mulberry32 – small, fast, deterministic PRNG */
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -51,7 +51,7 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-/** Separating-Axis-Test für zwei orientierte Rechtecke in der XZ-Ebene */
+/** Separating-axis test for two oriented rectangles in the XZ plane */
 function obbOverlap(a: Footprint, b: Footprint, margin: number): boolean {
   const dx = b.x - a.x;
   const dz = b.z - a.z;
@@ -59,7 +59,7 @@ function obbOverlap(a: Footprint, b: Footprint, margin: number): boolean {
   const sa = Math.sin(a.rot);
   const cb = Math.cos(b.rot);
   const sb = Math.sin(b.rot);
-  // Achsen: (lokal +x) und (lokal +z) beider Rechtecke
+  // Axes: (local +x) and (local +z) of both rectangles
   const axes: readonly [number, number][] = [
     [ca, -sa],
     [sa, ca],
@@ -86,12 +86,12 @@ export class City implements ICity {
   readonly ground: THREE.Mesh;
   readonly half: number;
 
-  /** Straßen, Bürgersteige, Markierungen – flache Meshes knapp über dem Boden (y ≈ 0.02–0.05) */
+  /** Roads, sidewalks, markings – flat meshes just above the ground (y ≈ 0.02–0.05) */
   readonly overlays: THREE.Mesh[] = [];
-  /** Warmes Hauptlicht mit Schatten */
+  /** Warm key light with shadows */
   readonly sun: THREE.DirectionalLight;
   readonly hemi: THREE.HemisphereLight;
-  /** Anzahl Blöcke pro Achse (ungerade, Mitte = Platz) */
+  /** Number of blocks per axis (odd, center = plaza) */
   readonly blocksPerAxis: number;
 
   private readonly rng: () => number;
@@ -100,7 +100,7 @@ export class City implements ICity {
   private readonly scratch: Prop[] = [];
   private readonly sunOffset = new THREE.Vector3(40, 70, 30);
   private nextId = 1;
-  /** Mittellinien der Straßen (gilt für X- wie Z-Richtung) */
+  /** Road center lines (applies to both X and Z direction) */
   private readonly roadCoords: number[] = [];
   private readonly blockCoords: number[] = [];
 
@@ -117,7 +117,7 @@ export class City implements ICity {
     this.roadCoords.push(this.blockCoords[0] - pitch / 2);
     for (const c of this.blockCoords) this.roadCoords.push(c + pitch / 2);
 
-    // Boden
+    // Ground
     const groundSize = CONFIG.citySize + 40;
     this.ground = new THREE.Mesh(
       new THREE.PlaneGeometry(groundSize, groundSize),
@@ -128,11 +128,11 @@ export class City implements ICity {
     this.ground.name = 'ground';
     scene.add(this.ground);
 
-    // Atmosphäre
+    // Atmosphere
     scene.background = new THREE.Color(CONFIG.colors.sky);
     scene.fog = new THREE.Fog(CONFIG.colors.sky, CONFIG.colors.fogNear, CONFIG.colors.fogFar);
 
-    // Licht
+    // Lighting
     this.hemi = new THREE.HemisphereLight(0x7f8fd0, 0x2a2733, 0.95);
     scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xffdcb8, 2.1);
@@ -216,13 +216,13 @@ export class City implements ICity {
       let x: number;
       let z: number;
       if (attempt % 3 === 0) {
-        // Auf dem zentralen Platz
+        // On the central plaza
         const a = rng() * Math.PI * 2;
         const r = rng() * (PLAZA_CLEAR - 1);
         x = Math.cos(a) * r;
         z = Math.sin(a) * r;
       } else {
-        // Auf einer Straße
+        // On a road
         const road = this.roadCoords[Math.floor(rng() * this.roadCoords.length)];
         const along = -this.half + 8 + rng() * (CONFIG.citySize - 16);
         const lane = (rng() - 0.5) * (ROAD - 3);
@@ -235,8 +235,8 @@ export class City implements ICity {
         }
       }
       tmpPos.set(x, 0, z);
-      // Blockiert nur, wenn ein Prop wirklich im Weg steht. Große Gebäude haben
-      // Bounding-Kreise, die weit in die Straßen ragen – deren Boxen tun das nicht.
+      // Blocked only if a prop is actually in the way. Large buildings have
+      // bounding circles that reach far into the roads – their boxes do not.
       let blocked = false;
       const near = this.queryNear(tmpPos, minClearRadius, this.scratch);
       for (let i = 0; i < near.length; i++) {
@@ -251,7 +251,7 @@ export class City implements ICity {
         }
       }
       if (blocked) continue;
-      // Abstand zu bereits platzierten Löchern maximieren
+      // Maximize distance to already placed holes
       let minHole = Infinity;
       if (avoid) {
         for (let i = 0; i < avoid.length; i++) {
@@ -272,14 +272,14 @@ export class City implements ICity {
   // Extras
   // -------------------------------------------------------------------------
 
-  /** Schattenkamera dem Spieler nachführen (Licht + Ziel verschieben) */
+  /** Track the shadow camera to the player (move light + target) */
   updateShadowTarget(pos: THREE.Vector3): void {
     this.sun.position.set(pos.x + this.sunOffset.x, this.sunOffset.y, pos.z + this.sunOffset.z);
     this.sun.target.position.set(pos.x, 0, pos.z);
     this.sun.target.updateMatrixWorld();
   }
 
-  /** Anzahl noch nicht verschluckter Props */
+  /** Number of props not yet swallowed */
   get aliveCount(): number {
     let n = 0;
     for (const p of this.props) if (p.state !== 'swallowed') n++;
@@ -322,7 +322,7 @@ export class City implements ICity {
   }
 
   // -------------------------------------------------------------------------
-  // Straßen, Bürgersteige, Platz, Skyline
+  // Roads, sidewalks, plaza, skyline
   // -------------------------------------------------------------------------
 
   private addOverlay(mesh: THREE.Mesh): void {
@@ -346,7 +346,7 @@ export class City implements ICity {
       this.addOverlay(rx);
     }
 
-    // Mittelstreifen (gestrichelt) – eine InstancedMesh
+    // Center line (dashed) – one InstancedMesh
     const dashPositions: { x: number; z: number; rot: number }[] = [];
     const isNearCrossing = (t: number): boolean => this.roadCoords.some((r) => Math.abs(t - r) < ROAD / 2 + 1.2);
     for (const c of this.roadCoords) {
@@ -367,7 +367,7 @@ export class City implements ICity {
     dashes.instanceMatrix.needsUpdate = true;
     this.addOverlay(dashes);
 
-    // Bürgersteige: vier Streifen pro Block
+    // Sidewalks: four strips per block
     const strips: { x: number; z: number; rot: number; len: number }[] = [];
     for (const bx of this.blockCoords) {
       for (const bz of this.blockCoords) {
@@ -389,7 +389,7 @@ export class City implements ICity {
     curbs.instanceMatrix.needsUpdate = true;
     this.addOverlay(curbs);
 
-    // Zentraler Platz: Pflaster + leuchtender Ring
+    // Central plaza: paving + glowing ring
     const plaza = new THREE.Mesh(
       new THREE.CircleGeometry(BLOCK / 2 - SIDEWALK, 48).rotateX(-Math.PI / 2),
       new THREE.MeshStandardMaterial({ color: 0x5c6074, roughness: 0.9 }),
@@ -404,7 +404,7 @@ export class City implements ICity {
     this.addOverlay(ring);
   }
 
-  /** Dunkle Silhouetten-Quader außerhalb der Stadt für Horizont-Tiefe */
+  /** Dark silhouette boxes outside the city for horizon depth */
   private buildSkyline(): void {
     const rng = this.rng;
     const count = 110;
@@ -429,10 +429,10 @@ export class City implements ICity {
   }
 
   // -------------------------------------------------------------------------
-  // Prop-Platzierung
+  // Prop placement
   // -------------------------------------------------------------------------
 
-  /** Prüft, ob ein Fußabdruck mit bereits platzierten Props oder der freien Platzmitte kollidiert */
+  /** Checks whether a footprint collides with already placed props or the clear plaza center */
   private overlaps(fp: Footprint): boolean {
     const reach = Math.hypot(fp.hx, fp.hz);
     if (Math.hypot(fp.x, fp.z) < PLAZA_CLEAR + reach) return true;
@@ -455,8 +455,8 @@ export class City implements ICity {
   }
 
   /**
-   * Erzeugt ein Prop an (x, z) mit Drehung rotY. Liefert null, wenn die Stelle belegt ist
-   * oder außerhalb der Stadt liegt.
+   * Creates a prop at (x, z) with rotation rotY. Returns null if the spot is occupied
+   * or lies outside the city.
    */
   private place(kind: PropKind, x: number, z: number, rotY = 0, hint?: PropHint): Prop | null {
     if (Math.abs(x) > this.half - 1 || Math.abs(z) > this.half - 1) return null;
@@ -486,7 +486,7 @@ export class City implements ICity {
     return prop;
   }
 
-  /** Streut `count` Props zufällig in ein Quadrat um (cx, cz); je Prop mehrere Versuche */
+  /** Scatters `count` props randomly in a square around (cx, cz); several attempts per prop */
   private scatter(kind: PropKind, cx: number, cz: number, count: number, range: number, randomRot = true): number {
     let placed = 0;
     for (let i = 0; i < count; i++) {
@@ -510,7 +510,7 @@ export class City implements ICity {
     const n = this.blocksPerAxis;
     const mid = (n - 1) / 2;
 
-    // Blocktypen bestimmen
+    // Determine block types
     const types: BlockType[][] = [];
     for (let i = 0; i < n; i++) {
       types.push([]);
@@ -527,13 +527,13 @@ export class City implements ICity {
       }
     }
 
-    // 1) Fahrzeuge auf den Straßen zuerst – sie beanspruchen den meisten Platz
+    // 1) Vehicles on the roads first – they claim the most space
     this.roadVehicles();
 
-    // 2) Grüngürtel im Randstreifen außerhalb der äußersten Straßen
+    // 2) Green belt in the border strip outside the outermost roads
     this.fillOuterBelt();
 
-    // 3) Blöcke füllen
+    // 3) Fill blocks
     for (let i = 0; i < n; i++) {
       for (let j = 0; j < n; j++) {
         const cx = this.blockCoords[i];
@@ -574,7 +574,7 @@ export class City implements ICity {
     }
   }
 
-  /** Bäume/Büsche/Passanten im Randstreifen zwischen äußerster Straße und Stadtgrenze */
+  /** Trees/bushes/pedestrians in the border strip between the outermost road and the city edge */
   private fillOuterBelt(): void {
     const outerRoad = this.roadCoords[this.roadCoords.length - 1] + ROAD / 2;
     const beltMid = (outerRoad + this.half) / 2;
@@ -603,7 +603,7 @@ export class City implements ICity {
     const r2 = PLAZA_CLEAR + 1.0;
     for (let k = 0; k < 4; k++) {
       const a = (k / 4) * Math.PI * 2;
-      // Bank blickt zur Mitte (Rückenlehne lokal -z → nach außen)
+      // Bench faces the center (backrest local -z → outward)
       this.place('bench', Math.cos(a) * r2, Math.sin(a) * r2, -a - Math.PI / 2);
     }
     for (const sx of [-1, 1]) {
@@ -625,7 +625,7 @@ export class City implements ICity {
     const q = 4.75;
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        // Haustür zur nächsten Straße
+        // Front door toward the nearest road
         const rot = this.rng() < 0.5 ? (sz > 0 ? 0 : Math.PI) : sx > 0 ? Math.PI / 2 : -Math.PI / 2;
         this.place('house', cx + sx * q, cz + sz * q, rot);
       }
@@ -647,20 +647,20 @@ export class City implements ICity {
       [1, 1],
     ];
     if (pattern < 0.35) {
-      // Ein großer Turm in der Blockmitte
+      // One large tower in the block center
       this.place('tower', cx, cz, 0, { footprint: 10, storeys: this.irange(10, 14) });
       for (const [sx, sz] of quadrants) {
         this.place('tree', cx + sx * 8.3, cz + sz * 8.3);
       }
     } else if (pattern < 0.7) {
-      // 2×2 Gebäude
+      // 2×2 buildings
       for (const [sx, sz] of quadrants) {
         const fp = this.rng() < 0.5 ? 6 : 8;
         const rot = sz > 0 ? 0 : Math.PI;
         this.place('building', cx + sx * q, cz + sz * q, rot, { footprint: fp, storeys: this.irange(2, 5) });
       }
     } else {
-      // Turm in einem Quadranten, Gebäude in den anderen
+      // Tower in one quadrant, buildings in the others
       const towerIdx = this.irange(0, 3);
       quadrants.forEach(([sx, sz], idx) => {
         const rot = sz > 0 ? 0 : Math.PI;
@@ -678,7 +678,7 @@ export class City implements ICity {
   }
 
   private fillPark(cx: number, cz: number): void {
-    // Laternen und Bänke zuerst (feste Achsen), dann Grün drumherum
+    // Lamps and benches first (fixed axes), then greenery around them
     for (const [sx, sz] of [
       [-1, -1],
       [1, -1],
@@ -695,7 +695,7 @@ export class City implements ICity {
   }
 
   private fillParking(cx: number, cz: number): void {
-    // Ein bis zwei LKW quer in der mittleren Reihe
+    // One or two trucks crosswise in the middle row
     const trucks = this.irange(0, 2);
     for (let k = 0; k < trucks; k++) {
       this.place('truck', cx + (this.rng() * 2 - 1) * 5, cz + (this.rng() - 0.5) * 2, Math.PI / 2 + (this.rng() < 0.5 ? Math.PI : 0));
@@ -718,10 +718,10 @@ export class City implements ICity {
     this.place('trash', cx - 8.6, cz + 8.6);
   }
 
-  /** Bürgersteig-Möblierung rund um einen Block + geparkte Autos am Straßenrand */
+  /** Sidewalk furniture around a block + parked cars at the curb */
   private fillSidewalks(cx: number, cz: number, type: BlockType): void {
     const walk = BLOCK / 2 - SIDEWALK / 2; // 10.25
-    const curb = BLOCK / 2 + 1.0; // Autos: Mitte 1,0 Einheiten hinter der Bordsteinkante
+    const curb = BLOCK / 2 + 1.0; // Cars: center 1.0 units beyond the curb edge
     const sides: readonly [number, number][] = [
       [1, 0],
       [-1, 0],
@@ -729,39 +729,39 @@ export class City implements ICity {
       [0, -1],
     ];
     for (const [sx, sz] of sides) {
-      const alongX = sx === 0; // Seite verläuft entlang X (z fest)
+      const alongX = sx === 0; // Side runs along X (z fixed)
       const at = (t: number, off: number): [number, number] =>
         alongX ? [cx + t, cz + sz * off] : [cx + sx * off, cz + t];
 
-      // Laternen
+      // Lamps
       for (const t of [-6.5, 6.5]) {
         const [x, z] = at(t, walk);
         this.place('lamp', x, z);
       }
-      // Ecke: Hydrant / Briefkasten / Mülleimer
+      // Corner: hydrant / mailbox / trash can
       if (this.rng() < 0.85) {
         const [x, z] = at(alongX ? sz * 9.6 : sx * 9.6, walk);
         const r = this.rng();
         this.place(r < 0.4 ? 'hydrant' : r < 0.75 ? 'mailbox' : 'trash', x, z, alongX ? 0 : Math.PI / 2);
       }
-      // Straßenbaum in der Mitte bei Wohn-/Parkblöcken
+      // Street tree in the middle for residential/park blocks
       if ((type === 'residential' || type === 'park') && this.rng() < 0.6) {
         const [x, z] = at(0, walk);
         this.place('tree', x, z);
       }
-      // Büsche am Gehweg
+      // Bushes along the sidewalk
       const bushes = this.irange(0, 2);
       for (let k = 0; k < bushes; k++) {
         const [x, z] = at((this.rng() * 2 - 1) * 8.5, walk);
         this.place('bush', x, z);
       }
-      // Passanten
+      // Pedestrians
       const humans = this.irange(2, 5);
       for (let k = 0; k < humans; k++) {
         const [x, z] = at((this.rng() * 2 - 1) * 9, walk + (this.rng() - 0.5) * 0.6);
         this.place('human', x, z);
       }
-      // Geparkte Autos am Straßenrand
+      // Parked cars at the curb
       for (let t = -8.2; t <= 8.3; t += 5.4) {
         if (this.rng() > 0.68) continue;
         const [x, z] = at(t, curb);
@@ -772,8 +772,8 @@ export class City implements ICity {
   }
 
   /**
-   * Belebt die Straßen: Passanten, die die Straße überqueren, Müll, Hydranten und
-   * Poller auf Fahrbahn und Gehweg. Das ist das "Startfutter" für kleine Löcher.
+   * Brings the streets to life: pedestrians crossing the road, trash, hydrants and
+   * bollards on road and sidewalk. This is the "starter food" for small holes.
    */
   private fillStreets(): void {
     const span = CONFIG.citySize - 12;

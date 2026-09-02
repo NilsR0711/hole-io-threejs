@@ -1,12 +1,12 @@
 /**
- * BotController – KI-Gegner.
+ * BotController – AI opponents.
  *
- * Jeder Bot hat ein Gedächtnis (Ziel, Retarget-Timer, Wander-Winkel, Persönlichkeit).
- * Entscheidungen werden gejittert alle 0,6–1,2 s neu getroffen; Flucht/Jagd wird
- * pro Frame geprüft, da Löcher sich schnell bewegen.
+ * Each bot has a memory (target, retarget timer, wander angle, personality).
+ * Decisions are re-made with jitter every 0.6–1.2 s; flee/hunt is checked
+ * every frame since holes move fast.
  *
- * Hot-Path-Regel: keine Allokationen pro Frame – Vektoren sind Modul-Temporaries,
- * das Gedächtnis wird pro Bot einmal angelegt und wiederverwendet.
+ * Hot-path rule: no allocations per frame – vectors are module temporaries,
+ * the memory is created once per bot and reused.
  */
 import * as THREE from 'three';
 import { CONFIG } from '../core/config';
@@ -16,34 +16,34 @@ import type { IBotController, ICity } from '../core/contracts';
 type BotMode = 'wander' | 'food' | 'hunt' | 'flee';
 
 interface BotMemory {
-  /** Aktuelles Bewegungsziel (Welt, y=0). */
+  /** Current movement target (world, y=0). */
   target: THREE.Vector3;
-  /** Prop, das gerade angepeilt wird (null bei Wander/Jagd). */
+  /** Prop currently being targeted (null while wandering/hunting). */
   targetProp: Prop | null;
-  /** Restzeit bis zur nächsten Neubewertung. */
+  /** Time left until the next re-evaluation. */
   retarget: number;
-  /** Wanderrichtung für zufällige Ziele. */
+  /** Wander direction for random targets. */
   wanderAngle: number;
-  /** 0.3–1.0: skaliert Jagd-/Fluchtdistanzen und Retarget-Frequenz. */
+  /** 0.3–1.0: scales hunt/flee distances and retarget frequency. */
   aggression: number;
   mode: BotMode;
 }
 
-// Modul-Temporaries
+// Module temporaries
 const tmpNear: Prop[] = [];
 const tmpDesired = new THREE.Vector3();
 const tmpFlee = new THREE.Vector3();
 
-/** Suchradius für Futter. */
+/** Search radius for food. */
 const FOOD_RADIUS = 28;
-/** Basis-Fluchtdistanz (wird durch Aggression skaliert). */
+/** Base flee distance (scaled by aggression). */
 const FLEE_BASE = 14;
-/** Basis-Jagddistanz (wird durch Aggression skaliert). */
+/** Base hunt distance (scaled by aggression). */
 const HUNT_BASE = 20;
-/** Drehrate (rad/s-Äquivalent für die Richtungs-Interpolation). */
+/** Turn rate (rad/s equivalent for the direction interpolation). */
 const TURN_RATE = 4;
 
-/** Kleiner deterministischer RNG (mulberry32). */
+/** Small deterministic RNG (mulberry32). */
 function makeRng(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
@@ -57,7 +57,7 @@ function makeRng(seed: number): () => number {
 
 export class BotController implements IBotController {
   private readonly memory = new Map<number, BotMemory>();
-  /** Letzter bekannter Loch-Stand (für Respawn-Abstand) */
+  /** Last known hole state (for respawn spacing) */
   private lastHoles: readonly HoleState[] = [];
   private readonly avoidScratch: THREE.Vector3[] = [];
   private readonly rng: () => number;
@@ -76,7 +76,7 @@ export class BotController implements IBotController {
       if (!bot.alive) continue;
       const mem = this.getMemory(bot, city);
 
-      // Ziel-Prop inzwischen weg (verschluckt / fällt)? → sofort neu bewerten
+      // Target prop gone in the meantime (swallowed / falling)? → re-evaluate immediately
       if (mem.targetProp && mem.targetProp.state !== 'idle') {
         mem.targetProp = null;
         mem.retarget = 0;
@@ -87,7 +87,7 @@ export class BotController implements IBotController {
         this.chooseFoodTarget(bot, mem, city);
       }
 
-      // Ziel erreicht (nur bei Wandern relevant) → neues Wanderziel
+      // Target reached (only relevant while wandering) → new wander target
       if (mem.mode === 'wander') {
         const ddx = mem.target.x - bot.position.x;
         const ddz = mem.target.z - bot.position.z;
@@ -96,7 +96,7 @@ export class BotController implements IBotController {
         }
       }
 
-      // Bedrohung / Gelegenheit – pro Frame, da Löcher wenige sind
+      // Threat / opportunity – per frame, since there are few holes
       const fleeDist = FLEE_BASE * (1.4 - mem.aggression * 0.6);
       const huntDist = HUNT_BASE * (0.6 + mem.aggression * 0.6);
       let threat: HoleState | null = null;
@@ -123,13 +123,13 @@ export class BotController implements IBotController {
         }
       }
 
-      // Gewünschte Richtung bestimmen
+      // Determine desired direction
       if (threat) {
-        // Flucht: direkt weg, leicht Richtung bisherigem Ziel, damit es nicht in Ecken endet
+        // Flee: straight away, slightly toward the previous target so it does not end up in corners
         tmpFlee.set(bot.position.x - threat.position.x, 0, bot.position.z - threat.position.z);
         if (tmpFlee.lengthSq() < 1e-6) tmpFlee.set(1, 0, 0);
         tmpFlee.normalize();
-        // Randnähe: Fluchtvektor zur Mitte biegen
+        // Near the edge: bend the flee vector toward the center
         const edgeX = bot.position.x / half;
         const edgeZ = bot.position.z / half;
         tmpFlee.x -= edgeX * edgeX * edgeX * 1.2;
@@ -150,7 +150,7 @@ export class BotController implements IBotController {
 
       if (tmpDesired.lengthSq() > 1e-8) {
         tmpDesired.normalize();
-        // Weiche Kurve: dir → desired mit Drehrate
+        // Smooth turn: dir → desired at turn rate
         if (bot.dir.lengthSq() < 1e-6) {
           bot.dir.copy(tmpDesired);
         } else {
@@ -162,13 +162,13 @@ export class BotController implements IBotController {
         }
       }
 
-      // Geschwindigkeit: etwas langsamer als der Spieler
+      // Speed: slightly slower than the player
       bot.speed = CONFIG.holeBaseSpeed * 0.92 + bot.radius * CONFIG.holeSpeedRadiusFactor;
       bot.position.x += bot.dir.x * bot.speed * dt;
       bot.position.z += bot.dir.z * bot.speed * dt;
       bot.position.y = 0;
 
-      // Stadtgrenze
+      // City bounds
       const limit = half - bot.radius;
       let hitBorder = false;
       if (bot.position.x > limit) { bot.position.x = limit; hitBorder = true; }
@@ -176,7 +176,7 @@ export class BotController implements IBotController {
       if (bot.position.z > limit) { bot.position.z = limit; hitBorder = true; }
       else if (bot.position.z < -limit) { bot.position.z = -limit; hitBorder = true; }
       if (hitBorder && mem.mode === 'wander') {
-        // Vom Rand abprallen: neues Ziel Richtung Mitte
+        // Bounce off the edge: new target toward the center
         mem.wanderAngle = Math.atan2(-bot.position.z, -bot.position.x) + (this.rng() - 0.5) * 1.2;
         this.pickWanderTarget(bot, mem, half);
       }
@@ -184,8 +184,8 @@ export class BotController implements IBotController {
   }
 
   /**
-   * Bot wiederbeleben. Behält 30 % der Punkte (Comeback-Chance, verhindert aber, dass
-   * ein gefressener Bot sofort wieder Rang 1 ist). Radius auf Startwert, neue Spawn-Position.
+   * Respawn a bot. Keeps 30 % of the points (comeback chance, but prevents an eaten
+   * bot from immediately being rank 1 again). Radius reset to start value, new spawn position.
    */
   respawn(bot: HoleState, city: ICity): void {
     bot.radius = CONFIG.holeStartRadius;
@@ -199,7 +199,7 @@ export class BotController implements IBotController {
     this.memory.delete(bot.id);
   }
 
-  /** Positionen aller anderen lebenden Löcher (Respawn soll Abstand halten). */
+  /** Positions of all other living holes (respawn should keep its distance). */
   private otherPositions(bot: HoleState): readonly THREE.Vector3[] {
     this.avoidScratch.length = 0;
     for (let i = 0; i < this.lastHoles.length; i++) {
@@ -209,12 +209,12 @@ export class BotController implements IBotController {
     return this.avoidScratch;
   }
 
-  /** Gesamtes Gedächtnis löschen (neue Runde). */
+  /** Clear all memory (new round). */
   reset(): void {
     this.memory.clear();
   }
 
-  /** Aggression eines Bots (für HUD/Debug), undefined falls noch nicht initialisiert. */
+  /** A bot's aggression (for HUD/debug), undefined if not yet initialized. */
   getAggression(botId: number): number | undefined {
     return this.memory.get(botId)?.aggression;
   }
@@ -239,7 +239,7 @@ export class BotController implements IBotController {
   }
 
   private chooseFoodTarget(bot: HoleState, mem: BotMemory, city: ICity): void {
-    // Aggressive Bots bewerten häufiger neu
+    // Aggressive bots re-evaluate more often
     const interval = (0.6 + this.rng() * 0.6) * (1.25 - mem.aggression * 0.5);
     mem.retarget = interval;
 
@@ -255,7 +255,7 @@ export class BotController implements IBotController {
       const dx = p.mesh.position.x - bot.position.x;
       const dz = p.mesh.position.z - bot.position.z;
       const d = Math.sqrt(dx * dx + dz * dz);
-      // Masse pro Weg; leichte Präferenz für Dinge, die relativ zur Lochgröße "satt" machen
+      // Mass per distance; slight preference for things that are "filling" relative to hole size
       const score = (p.mass / (d + 3)) * (1 + p.radius / bot.radius);
       if (score > bestScore) {
         bestScore = score;
@@ -275,14 +275,14 @@ export class BotController implements IBotController {
   }
 
   private pickWanderTarget(bot: HoleState, mem: BotMemory, half: number): void {
-    // Leicht gestreute Fortsetzung der Wanderrichtung, 15–35 Einheiten weit
+    // Slightly scattered continuation of the wander direction, 15–35 units away
     mem.wanderAngle += (this.rng() - 0.5) * 1.6;
     const dist = 15 + this.rng() * 20;
     const margin = bot.radius + 4;
     const lim = half - margin;
     let x = bot.position.x + Math.cos(mem.wanderAngle) * dist;
     let z = bot.position.z + Math.sin(mem.wanderAngle) * dist;
-    // Außerhalb? → Richtung Mitte drehen
+    // Outside? → turn toward the center
     if (x > lim || x < -lim || z > lim || z < -lim) {
       mem.wanderAngle = Math.atan2(-bot.position.z, -bot.position.x) + (this.rng() - 0.5) * 1.0;
       x = bot.position.x + Math.cos(mem.wanderAngle) * dist;

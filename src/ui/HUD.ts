@@ -1,6 +1,6 @@
 /**
- * HUD – Anzeige während der Runde: Timer, Bestenliste, Spieler-Panel, Punkte-Pops.
- * Alle Elemente werden einmal erzeugt; Updates ändern nur textContent/Styles.
+ * HUD – in-round display: timer, leaderboard, player panel, score pops.
+ * All elements are created once; updates only change textContent/styles.
  */
 import { CONFIG } from '../core/config';
 import type { IHUD } from '../core/contracts';
@@ -8,16 +8,16 @@ import type { HoleState } from '../core/types';
 import { LeaderboardView, formatScore } from './leaderboard';
 
 const LEVELS: readonly { max: number; label: string }[] = [
-  { max: 0.06, label: 'Winzig' },
-  { max: 0.16, label: 'Klein' },
-  { max: 0.3, label: 'Mittel' },
-  { max: 0.46, label: 'Groß' },
-  { max: 0.64, label: 'Riesig' },
-  { max: 0.85, label: 'Gigantisch' },
-  { max: Infinity, label: 'KOSMISCH' },
+  { max: 0.06, label: 'Tiny' },
+  { max: 0.16, label: 'Small' },
+  { max: 0.3, label: 'Medium' },
+  { max: 0.46, label: 'Large' },
+  { max: 0.64, label: 'Huge' },
+  { max: 0.85, label: 'Gigantic' },
+  { max: Infinity, label: 'COSMIC' },
 ];
 
-/** Größenstufe aus dem Radius ableiten (0..1 zwischen Start- und Maximalradius) */
+/** Derive the size level from the radius (0..1 between start and maximum radius) */
 export function levelForRadius(radius: number): string {
   const t = (radius - CONFIG.holeStartRadius) / (CONFIG.holeMaxRadius - CONFIG.holeStartRadius);
   for (const l of LEVELS) if (t < l.max) return l.label;
@@ -27,7 +27,7 @@ export function levelForRadius(radius: number): string {
 const MAX_POPS = 20;
 const POP_LIFETIME_MS = 900;
 const HINT_MS = 6000;
-const SCORE_TWEEN_TAU = 0.09; // Zeitkonstante in s → nach ~300 ms praktisch am Ziel
+const SCORE_TWEEN_TAU = 0.09; // time constant in s → practically at the target after ~300 ms
 
 export class HUD implements IHUD {
   private readonly el: HTMLDivElement;
@@ -49,7 +49,7 @@ export class HUD implements IHUD {
   private lastRadiusText = '';
   private lastBarPct = -1;
 
-  // Punkte-Tween
+  // Score tween
   private displayedScore = 0;
   private targetScore = 0;
   private lastShownScore = -1;
@@ -68,24 +68,24 @@ export class HUD implements IHUD {
     this.timerEl.className = 'hud-timer glass';
     this.timerEl.textContent = '02:00';
 
-    // Mute-Button
+    // Mute button
     this.muteBtn = document.createElement('button');
     this.muteBtn.className = 'icon-btn hud-mute';
     this.muteBtn.type = 'button';
     this.muteBtn.textContent = '🔊';
-    this.muteBtn.setAttribute('aria-label', 'Ton an/aus');
+    this.muteBtn.setAttribute('aria-label', 'Toggle sound');
     this.muteBtn.addEventListener('click', () => this.muteCb?.());
 
-    // Bestenliste
+    // Leaderboard
     const lbWrap = document.createElement('div');
     lbWrap.className = 'hud-leaderboard glass';
     const lbTitle = document.createElement('div');
     lbTitle.className = 'lb-title';
-    lbTitle.textContent = 'Bestenliste';
+    lbTitle.textContent = 'Leaderboard';
     this.leaderboard = new LeaderboardView(5);
     lbWrap.append(lbTitle, this.leaderboard.el);
 
-    // Spieler-Panel
+    // Player panel
     const player = document.createElement('div');
     player.className = 'hud-player glass';
     const nameWrap = document.createElement('div');
@@ -93,7 +93,7 @@ export class HUD implements IHUD {
     this.nameDot = document.createElement('span');
     this.nameDot.className = 'lb-dot';
     this.nameEl = document.createElement('span');
-    this.nameEl.textContent = 'Du';
+    this.nameEl.textContent = 'You';
     nameWrap.append(this.nameDot, this.nameEl);
     this.scoreEl = document.createElement('div');
     this.scoreEl.className = 'hud-score';
@@ -106,18 +106,18 @@ export class HUD implements IHUD {
     const level = document.createElement('div');
     level.className = 'hud-level';
     const levelLabel = document.createElement('span');
-    levelLabel.textContent = 'Größe · ';
+    levelLabel.textContent = 'Size · ';
     this.levelEl = document.createElement('strong');
     levelLabel.appendChild(this.levelEl);
     this.radiusEl = document.createElement('span');
     level.append(levelLabel, this.radiusEl);
     player.append(nameWrap, this.scoreEl, bar, level);
 
-    // Hinweis
+    // Hint
     this.hintEl = document.createElement('div');
     this.hintEl.className = 'hud-hint glass';
     const kbd = (t: string): HTMLElement => { const k = document.createElement('kbd'); k.textContent = t; return k; };
-    this.hintEl.append(kbd('WASD'), ' / ', kbd('Pfeiltasten'), ' / Maus ziehen');
+    this.hintEl.append(kbd('WASD'), ' / ', kbd('Arrow keys'), ' / Drag mouse');
 
     this.el.append(this.timerEl, this.muteBtn, lbWrap, player, this.hintEl);
     root.appendChild(this.el);
@@ -133,7 +133,7 @@ export class HUD implements IHUD {
     this.el.classList.remove('visible');
     this.hintEl.classList.remove('visible');
     if (this.hintTimer) { clearTimeout(this.hintTimer); this.hintTimer = 0; }
-    // Laufende Pops sofort räumen
+    // Clear any running pops immediately
     for (const p of this.pops) p.remove();
     this.pops.length = 0;
   }
@@ -166,7 +166,7 @@ export class HUD implements IHUD {
       this.nameDot.style.color = css;
     }
 
-    // Punkte-Tween anstoßen
+    // Kick off the score tween
     if (hole.score !== this.targetScore) {
       this.targetScore = hole.score;
       if (!this.tweenRaf) {
@@ -175,7 +175,7 @@ export class HUD implements IHUD {
       }
     }
 
-    // Größenbalken
+    // Size bar
     const t = Math.min(1, Math.max(0, (hole.radius - CONFIG.holeStartRadius) / (CONFIG.holeMaxRadius - CONFIG.holeStartRadius)));
     const pct = Math.round(t * 1000) / 10;
     if (pct !== this.lastBarPct) {
@@ -214,9 +214,9 @@ export class HUD implements IHUD {
     }, POP_LIFETIME_MS);
   }
 
-  // ---------- Extras (über den Vertrag hinaus) ----------
+  // ---------- Extras (beyond the contract) ----------
 
-  /** Steuerungs-Hinweis unten links einblenden; blendet nach 6 s automatisch aus. */
+  /** Show the controls hint at the bottom left; fades out automatically after 6 s. */
   showHint(): void {
     this.hintEl.classList.add('visible');
     if (this.hintTimer) clearTimeout(this.hintTimer);
@@ -226,18 +226,18 @@ export class HUD implements IHUD {
     }, HINT_MS);
   }
 
-  /** Callback für Klick auf den Mute-Button (oben links). */
+  /** Callback for clicks on the mute button (top left). */
   onToggleMute(cb: () => void): void {
     this.muteCb = cb;
   }
 
-  /** Icon des Mute-Buttons setzen. */
+  /** Set the mute button icon. */
   setMuted(muted: boolean): void {
     this.muteBtn.textContent = muted ? '🔇' : '🔊';
     this.muteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
   }
 
-  /** Anzeige-Punktzahl sofort setzen (z. B. bei Rundenstart auf 0), ohne Tween. */
+  /** Set the displayed score immediately (e.g. to 0 at round start), without tweening. */
   resetScore(score = 0): void {
     this.displayedScore = score;
     this.targetScore = score;
@@ -246,7 +246,7 @@ export class HUD implements IHUD {
     if (this.tweenRaf) { cancelAnimationFrame(this.tweenRaf); this.tweenRaf = 0; }
   }
 
-  // ---------- intern ----------
+  // ---------- internal ----------
 
   private readonly tweenStep = (now: number): void => {
     const dt = Math.min(0.1, (now - this.tweenLast) / 1000);
@@ -256,7 +256,7 @@ export class HUD implements IHUD {
       this.displayedScore = this.targetScore;
       this.tweenRaf = 0;
     } else {
-      // exponentielle Annäherung, mindestens 1 Punkt pro Frame damit es nie "klebt"
+      // exponential approach, at least 1 point per frame so it never "sticks"
       const k = 1 - Math.exp(-dt / SCORE_TWEEN_TAU);
       const step = diff * k;
       this.displayedScore += Math.abs(step) < 1 ? Math.sign(diff) : step;

@@ -1,22 +1,22 @@
 /**
- * AudioSystem – komplett prozedurale WebAudio-Klänge, keine Dateien.
- * Graph: Quellen → (musicGain) → compressor → master → destination
+ * AudioSystem – fully procedural WebAudio sounds, no files.
+ * Graph: sources → (musicGain) → compressor → master → destination
  */
 import type { IAudioSystem } from '../core/contracts';
 
 const LS_MUTED = 'holeio.muted';
 
-/** Höchstens so viele Schluck-Sounds pro Sekunde (weitere werden verworfen) */
+/** At most this many swallow sounds per second (any more are dropped) */
 const MAX_SWALLOWS_PER_SECOND = 25;
 const MIN_SWALLOW_INTERVAL = 1 / MAX_SWALLOWS_PER_SECOND;
 
-/** Musik: 100 BPM, 4 Akkorde à 2 Takte */
+/** Music: 100 BPM, 4 chords of 2 bars each */
 const BPM = 100;
 const BEAT = 60 / BPM;
-/** Akkordwechsel alle zwei 4/4-Takte */
+/** Chord change every two 4/4 bars */
 const CHORD_BARS = 2;
 const MUSIC_LEVEL = 0.125; // ≈ -18 dB
-/** Akkordfolge (Frequenzen in Hz): Am – F – C – G, tief gelegt */
+/** Chord progression (frequencies in Hz): Am – F – C – G, voiced low */
 const CHORDS: readonly (readonly number[])[] = [
   [110.0, 130.81, 164.81, 220.0],   // A2 C3 E3 A3
   [87.31, 130.81, 174.61, 220.0],   // F2 C3 F3 A3
@@ -61,9 +61,9 @@ export class AudioSystem implements IAudioSystem {
     return this._muted;
   }
 
-  // ---------- Lebenszyklus ----------
+  // ---------- Lifecycle ----------
 
-  /** Nach der ersten User-Geste aufrufen. Idempotent. */
+  /** Call after the first user gesture. Idempotent. */
   unlock(): void {
     if (!this.ctx) {
       const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -83,7 +83,7 @@ export class AudioSystem implements IAudioSystem {
       this.compressor.release.value = 0.18;
       this.compressor.connect(this.master);
 
-      // 1 s weißes Rauschen für Bursts
+      // 1 s of white noise for bursts
       const len = ctx.sampleRate;
       const buf = ctx.createBuffer(1, len, ctx.sampleRate);
       const data = buf.getChannelData(0);
@@ -95,7 +95,7 @@ export class AudioSystem implements IAudioSystem {
     if (this.ctx.state === 'suspended') void this.ctx.resume();
   }
 
-  /** Alles stoppen und den Kontext freigeben. */
+  /** Stop everything and release the context. */
   dispose(): void {
     this.stopMusic(true);
     if (this.ctx) void this.ctx.close();
@@ -105,21 +105,21 @@ export class AudioSystem implements IAudioSystem {
     this.noiseBuffer = null;
   }
 
-  // ---------- Effekte ----------
+  // ---------- Effects ----------
 
   playSwallow(mass: number): void {
     const ctx = this.ready();
     if (!ctx) return;
     const now = ctx.currentTime;
-    if (now - this.lastSwallowAt < MIN_SWALLOW_INTERVAL) return; // Rate-Limit
+    if (now - this.lastSwallowAt < MIN_SWALLOW_INTERVAL) return; // rate limit
     this.lastSwallowAt = now;
 
-    // t: 0 = winzig … 1 = riesig (logarithmisch über die Masse)
+    // t: 0 = tiny … 1 = huge (logarithmic over mass)
     const t = Math.min(1, Math.max(0, Math.log10(Math.max(1, mass)) / 3));
     const detune = rand(0.92, 1.08);
     const vol = (0.18 + 0.32 * t) * detune;
 
-    // Blip / Gulp – Tonhöhe fällt schnell ab
+    // Blip / gulp – pitch drops off quickly
     const startF = (1150 - 1000 * t) * detune;
     const endF = startF * (0.45 - 0.15 * t);
     const dur = 0.09 + 0.16 * t;
@@ -135,7 +135,7 @@ export class AudioSystem implements IAudioSystem {
     osc.start(now);
     osc.stop(now + dur + 0.05);
 
-    // Ab mittlerer Masse: Thump mit Sub und Rausch-Burst
+    // From medium mass upwards: thump with sub and noise burst
     if (t > 0.35) {
       const w = (t - 0.35) / 0.65;
       const sub = ctx.createOscillator();
@@ -168,7 +168,7 @@ export class AudioSystem implements IAudioSystem {
     if (!ctx) return;
     const now = ctx.currentTime;
     if (isPlayerVictim) {
-      // Dramatischer Abwärts-Sweep
+      // Dramatic downward sweep
       const osc = ctx.createOscillator();
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(620, now);
@@ -188,7 +188,7 @@ export class AudioSystem implements IAudioSystem {
       this.noiseBurst(now + 0.05, 0.5, 0.18, 500, 'lowpass');
       this.tone(now, 45, 0.9, 0.4, 'sine');
     } else {
-      // Triumphaler Dur-Akkord
+      // Triumphant major chord
       const notes = [261.63, 329.63, 392.0, 523.25, 659.25];
       notes.forEach((f, i) => {
         this.tone(now + i * 0.03, f, 0.9, 0.14, 'triangle');
@@ -224,7 +224,7 @@ export class AudioSystem implements IAudioSystem {
     if (!ctx) return;
     const now = ctx.currentTime;
     if (win) {
-      // Fanfare: C E G C' – dann Schluss-Akkord
+      // Fanfare: C E G C' – then closing chord
       const arp = [523.25, 659.25, 783.99, 1046.5];
       arp.forEach((f, i) => {
         this.tone(now + i * 0.13, f, 0.28, 0.16, 'square', 0.25);
@@ -237,7 +237,7 @@ export class AudioSystem implements IAudioSystem {
       this.tone(chordT, 130.81, 1.6, 0.3, 'sine');
       this.noiseBurst(chordT, 0.6, 0.1, 3000, 'highpass');
     } else {
-      // Sanfte Moll-Auflösung: E4 → C4 → A3, dann Am-Akkord
+      // Gentle minor resolution: E4 → C4 → A3, then Am chord
       const seq = [329.63, 261.63, 220.0];
       seq.forEach((f, i) => this.tone(now + i * 0.28, f, 0.4, 0.12, 'triangle'));
       const chordT = now + 0.28 * seq.length;
@@ -245,11 +245,11 @@ export class AudioSystem implements IAudioSystem {
     }
   }
 
-  // ---------- Musik ----------
+  // ---------- Music ----------
 
   setMusic(on: boolean): void {
     this.musicWanted = on;
-    if (!this.ctx) return; // wird in unlock() nachgeholt
+    if (!this.ctx) return; // picked up later in unlock()
     if (on) this.startMusic();
     else this.stopMusic(false);
   }
@@ -264,7 +264,7 @@ export class AudioSystem implements IAudioSystem {
     gain.gain.exponentialRampToValueAtTime(MUSIC_LEVEL, now + 2.0);
     gain.connect(this.compressor);
 
-    // Pad: verstimmte Sägezähne → Tiefpass mit LFO
+    // Pad: detuned sawtooths → lowpass with LFO
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.value = 520;
@@ -300,7 +300,7 @@ export class AudioSystem implements IAudioSystem {
     this.music.scheduler = window.setInterval(() => this.scheduleMusic(), 100);
   }
 
-  /** Lookahead-Scheduler: Kick pro Beat, Akkordwechsel alle CHORD_BARS Takte */
+  /** Lookahead scheduler: kick per beat, chord change every CHORD_BARS bars */
   private scheduleMusic(): void {
     const ctx = this.ctx;
     const m = this.music;
@@ -319,7 +319,7 @@ export class AudioSystem implements IAudioSystem {
         }
       }
 
-      // Kick auf 1 und 3, leiser Ghost auf 2 und 4
+      // Kick on 1 and 3, quiet ghost on 2 and 4
       const strong = beatInBar === 0 || beatInBar === 2;
       this.kick(t, strong ? 0.5 : 0.18, m.gain);
       if (beatInBar === 1 || beatInBar === 3) this.hat(t + BEAT / 2, 0.04, m.gain);
@@ -385,7 +385,7 @@ export class AudioSystem implements IAudioSystem {
 
   setMuted(muted: boolean): void {
     this._muted = muted;
-    try { localStorage.setItem(LS_MUTED, muted ? '1' : '0'); } catch { /* ignorieren */ }
+    try { localStorage.setItem(LS_MUTED, muted ? '1' : '0'); } catch { /* ignore */ }
     if (!this.ctx || !this.master) return;
     const now = this.ctx.currentTime;
     this.master.gain.cancelScheduledValues(now);
@@ -393,29 +393,29 @@ export class AudioSystem implements IAudioSystem {
     this.master.gain.linearRampToValueAtTime(muted ? 0 : 1, now + 0.05);
   }
 
-  /** Bequemer Umschalter; gibt den neuen Zustand zurück. */
+  /** Convenience toggle; returns the new state. */
   toggleMuted(): boolean {
     this.setMuted(!this._muted);
     return this._muted;
   }
 
-  // ---------- Helfer ----------
+  // ---------- Helpers ----------
 
-  /** Kontext, wenn spielbereit (sonst null → Sound wird stumm übersprungen) */
+  /** The context if ready to play (otherwise null → sound is silently skipped) */
   private ready(): AudioContext | null {
     const ctx = this.ctx;
     if (!ctx) return null;
     if (ctx.state === 'suspended') void ctx.resume();
-    if (this._muted) return null; // spart CPU: gar nicht erst Nodes anlegen
+    if (this._muted) return null; // saves CPU: don't even create nodes
     return ctx;
   }
 
   private bus(): AudioNode {
-    // ready() garantiert, dass compressor existiert
+    // ready() guarantees that compressor exists
     return this.compressor as AudioNode;
   }
 
-  /** Einfacher Ton mit Attack/Release-Hüllkurve */
+  /** Simple tone with attack/release envelope */
   private tone(t: number, freq: number, dur: number, vol: number, type: OscillatorType, attack = 0.01): void {
     const ctx = this.ctx;
     if (!ctx) return;
@@ -431,7 +431,7 @@ export class AudioSystem implements IAudioSystem {
     osc.stop(t + dur + 0.02);
   }
 
-  /** Gefilterter Rausch-Burst */
+  /** Filtered noise burst */
   private noiseBurst(t: number, dur: number, vol: number, cutoff: number, type: BiquadFilterType): void {
     const ctx = this.ctx;
     if (!ctx || !this.noiseBuffer) return;

@@ -1,4 +1,4 @@
-/** Erzeugt einen vollständig initialisierten HoleState. */
+/** Creates a fully initialized HoleState. */
 import * as THREE from 'three';
 import { CONFIG } from '../core/config';
 import type { HoleState } from '../core/types';

@@ -1,13 +1,13 @@
 /**
- * Spieler-Steuerung: setzt Eingabe in eine träge, gewichtige Bewegung um.
- * Keine Allokationen im Hot-Path.
+ * Player control: turns input into sluggish, weighty movement.
+ * No allocations in the hot path.
  */
 import * as THREE from 'three';
 import { CONFIG } from '../core/config';
 import type { HoleState } from '../core/types';
 import type { IInput, IPlayerController } from '../core/contracts';
 
-/** Geschwindigkeits-Response (1/s) – höher = direkter, niedriger = schwerer */
+/** Velocity response (1/s) – higher = more direct, lower = heavier */
 const ACCEL_RESPONSE = 10;
 const EPS = 1e-4;
 
@@ -21,7 +21,7 @@ export class PlayerController implements IPlayerController {
   update(state: HoleState, dt: number, half: number): void {
     const speed = CONFIG.holeBaseSpeed + state.radius * CONFIG.holeSpeedRadiusFactor;
 
-    // Eingabe normalisieren (Diagonale nicht schneller als gerade)
+    // Normalize input (diagonal no faster than straight)
     let mx = this.input.move.x;
     let mz = this.input.move.z;
     const len = Math.hypot(mx, mz);
@@ -31,7 +31,7 @@ export class PlayerController implements IPlayerController {
     }
     _desired.set(mx * speed, 0, mz * speed);
 
-    // Träge Annäherung an die Wunschgeschwindigkeit
+    // Sluggish approach toward the desired velocity
     const k = 1 - Math.exp(-ACCEL_RESPONSE * dt);
     this.velocity.lerp(_desired, k);
 
@@ -40,7 +40,7 @@ export class PlayerController implements IPlayerController {
     pos.z += this.velocity.z * dt;
     pos.y = 0;
 
-    // Auf Stadtgrenzen begrenzen – am Rand Geschwindigkeitsanteil abbauen
+    // Clamp to city bounds – kill the velocity component at the edge
     const limit = Math.max(0, half - state.radius);
     if (pos.x > limit) { pos.x = limit; if (this.velocity.x > 0) this.velocity.x = 0; }
     else if (pos.x < -limit) { pos.x = -limit; if (this.velocity.x < 0) this.velocity.x = 0; }
@@ -54,7 +54,7 @@ export class PlayerController implements IPlayerController {
     }
   }
 
-  /** Geschwindigkeit zurücksetzen (z. B. bei Rundenstart) */
+  /** Reset velocity (e.g. at round start) */
   reset(): void {
     this.velocity.set(0, 0, 0);
   }

@@ -1,4 +1,4 @@
-/** Bootstrap: Canvas & UI-Root greifen, WebGL2 prüfen, Spiel starten. */
+/** Bootstrap: grab canvas & UI root, check WebGL2, start the game. */
 import { Game } from './core/Game';
 
 function showFallback(root: HTMLElement, message: string): void {
@@ -15,15 +15,15 @@ function boot(): void {
   const canvas = document.getElementById('game');
   const root = document.getElementById('ui-root');
   if (!(canvas instanceof HTMLCanvasElement) || !(root instanceof HTMLElement)) {
-    throw new Error('index.html: #game (canvas) oder #ui-root fehlt.');
+    throw new Error('index.html: #game (canvas) or #ui-root is missing.');
   }
 
   const probe = document.createElement('canvas');
   if (!probe.getContext('webgl2')) {
     showFallback(
       root,
-      'Dein Browser unterstützt kein WebGL 2. Bitte aktualisiere deinen Browser ' +
-        'oder aktiviere die Hardware-Beschleunigung, um HOLE.IO zu spielen.',
+      'Your browser does not support WebGL 2. Please update your browser ' +
+        'or enable hardware acceleration to play HOLE.IO.',
     );
     return;
   }
@@ -34,7 +34,7 @@ function boot(): void {
     game.start();
   } catch (err) {
     console.error(err);
-    showFallback(root, 'Das Spiel konnte nicht gestartet werden. Bitte lade die Seite neu.');
+    showFallback(root, 'The game could not be started. Please reload the page.');
   }
 }
 

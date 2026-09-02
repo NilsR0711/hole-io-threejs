@@ -1,6 +1,6 @@
 /**
- * Menü – Startbildschirm (Name, Farbe, Spielen) und Game-Over-Screen (Rang, Punkte, Rekord, Bestenliste).
- * Persistenz über localStorage: holeio.name, holeio.color, holeio.best
+ * Menu – start screen (name, color, play) and game-over screen (rank, score, record, leaderboard).
+ * Persisted via localStorage: holeio.name, holeio.color, holeio.best
  */
 import type { IMenu } from '../core/contracts';
 import type { HoleState } from '../core/types';
@@ -10,19 +10,19 @@ const LS_NAME = 'holeio.name';
 const LS_COLOR = 'holeio.color';
 const LS_BEST = 'holeio.best';
 
-const DEFAULT_NAME = 'Du';
+const DEFAULT_NAME = 'You';
 const MAX_NAME = 12;
 const DEFAULT_COLOR = 0x3b82f6;
 
-/** Auswahl an Lochfarben (kräftig, gut unterscheidbar auf dunklem Boden) */
+/** Selection of hole colors (vivid, easy to tell apart on dark ground) */
 export const HOLE_COLORS: readonly number[] = [
-  0x3b82f6, // Blau
-  0xa855f7, // Violett
+  0x3b82f6, // Blue
+  0xa855f7, // Purple
   0xec4899, // Pink
-  0xef4444, // Rot
+  0xef4444, // Red
   0xf97316, // Orange
-  0xfacc15, // Gelb
-  0x22c55e, // Grün
+  0xfacc15, // Yellow
+  0x22c55e, // Green
   0x06b6d4, // Cyan
 ];
 
@@ -30,7 +30,7 @@ function lsGet(key: string): string | null {
   try { return localStorage.getItem(key); } catch { return null; }
 }
 function lsSet(key: string, value: string): void {
-  try { localStorage.setItem(key, value); } catch { /* privater Modus o. ä. – ignorieren */ }
+  try { localStorage.setItem(key, value); } catch { /* private mode or similar – ignore */ }
 }
 
 function sanitizeName(raw: string): string {
@@ -66,7 +66,7 @@ export class Menu implements IMenu {
   private shownAt = 0;
 
   constructor(root: HTMLElement) {
-    // ---------- Startbildschirm ----------
+    // ---------- Start screen ----------
     this.startEl = document.createElement('div');
     this.startEl.className = 'overlay';
     const card = document.createElement('div');
@@ -83,7 +83,7 @@ export class Menu implements IMenu {
     nameField.className = 'field';
     const nameLabel = document.createElement('span');
     nameLabel.className = 'label';
-    nameLabel.textContent = 'Dein Name';
+    nameLabel.textContent = 'Your name';
     this.nameInput = document.createElement('input');
     this.nameInput.className = 'input';
     this.nameInput.type = 'text';
@@ -100,7 +100,7 @@ export class Menu implements IMenu {
     colorField.className = 'field';
     const colorLabel = document.createElement('span');
     colorLabel.className = 'label';
-    colorLabel.textContent = 'Deine Farbe';
+    colorLabel.textContent = 'Your color';
     const swatches = document.createElement('div');
     swatches.className = 'swatches';
     const storedColor = Number.parseInt(lsGet(LS_COLOR) ?? '', 10);
@@ -112,7 +112,7 @@ export class Menu implements IMenu {
       const css = '#' + c.toString(16).padStart(6, '0');
       b.style.background = css;
       b.style.setProperty('--swatch-color', css);
-      b.setAttribute('aria-label', 'Farbe ' + css);
+      b.setAttribute('aria-label', 'Color ' + css);
       b.addEventListener('click', () => this.selectColor(c));
       swatches.appendChild(b);
       this.swatchEls.push(b);
@@ -122,16 +122,16 @@ export class Menu implements IMenu {
     const playBtn = document.createElement('button');
     playBtn.type = 'button';
     playBtn.className = 'btn';
-    playBtn.textContent = 'Spielen';
+    playBtn.textContent = 'Play';
     playBtn.addEventListener('click', () => this.start());
 
     const rules = document.createElement('p');
     rules.className = 'rules';
-    rules.textContent = 'Verschlucke alles, was kleiner ist als du. Werde in 2 Minuten das größte Loch der Stadt.';
+    rules.textContent = 'Swallow everything smaller than you. Become the biggest hole in the city within 2 minutes.';
 
     this.bestEl = document.createElement('div');
     this.bestEl.className = 'best';
-    this.bestEl.append('Bester Score: ');
+    this.bestEl.append('Best score: ');
     this.bestValue = document.createElement('strong');
     this.bestEl.appendChild(this.bestValue);
 
@@ -152,18 +152,18 @@ export class Menu implements IMenu {
     this.scoreEl = document.createElement('div');
     this.scoreEl.className = 'final-score';
     const scoreCaption = document.createElement('small');
-    scoreCaption.textContent = 'Punkte';
+    scoreCaption.textContent = 'Score';
     this.scoreValue = document.createElement('span');
     this.scoreEl.append(scoreCaption, this.scoreValue);
 
     this.recordBadge = document.createElement('span');
     this.recordBadge.className = 'badge';
-    this.recordBadge.textContent = 'Neuer Rekord!';
+    this.recordBadge.textContent = 'New record!';
     this.recordBadge.hidden = true;
 
     this.overBest = document.createElement('div');
     this.overBest.className = 'best';
-    this.overBest.append('Bester Score: ');
+    this.overBest.append('Best score: ');
     this.overBestValue = document.createElement('strong');
     this.overBest.appendChild(this.overBestValue);
 
@@ -175,12 +175,12 @@ export class Menu implements IMenu {
     const againBtn = document.createElement('button');
     againBtn.type = 'button';
     againBtn.className = 'btn';
-    againBtn.textContent = 'Nochmal';
+    againBtn.textContent = 'Play again';
     againBtn.addEventListener('click', () => this.restart());
 
     const hint = document.createElement('div');
     hint.className = 'best';
-    hint.textContent = 'Enter oder Leertaste zum Neustart';
+    hint.textContent = 'Enter or Space to restart';
 
     overCard.append(this.headlineEl, this.rankEl, this.scoreEl, this.recordBadge, this.overBest, divider, this.overLeaderboard.el, againBtn, hint);
     this.overEl.appendChild(overCard);
@@ -201,7 +201,7 @@ export class Menu implements IMenu {
     this.startEl.classList.add('visible');
     this.screen = 'start';
     this.shownAt = performance.now();
-    // Fokus erst nach der Einblendung, damit die Tastatur auf Mobilgeräten nicht sofort aufspringt
+    // Focus only after the fade-in so the keyboard doesn't pop up immediately on mobile devices
     if (!isTouchDevice()) setTimeout(() => this.nameInput.focus({ preventScroll: true }), 250);
   }
 
@@ -221,16 +221,16 @@ export class Menu implements IMenu {
 
     const { rank, total, score } = result;
     let headline: string;
-    if (result.eaten) headline = 'Verschluckt!';
-    else if (rank === 1) headline = 'SIEG!';
-    else if (rank <= 3) headline = 'Fast geschafft!';
-    else headline = 'Zeit abgelaufen';
+    if (result.eaten) headline = 'Swallowed!';
+    else if (rank === 1) headline = 'VICTORY!';
+    else if (rank <= 3) headline = 'So close!';
+    else headline = "Time's up";
     this.headlineEl.textContent = headline;
     this.headlineEl.classList.toggle('lose', rank > 3 || !!result.eaten);
-    this.rankEl.textContent = `Platz ${rank} von ${total}`;
+    this.rankEl.textContent = `Rank ${rank} of ${total}`;
     this.scoreValue.textContent = formatScore(score);
 
-    // Rekord verwalten
+    // Track the record
     const prevBest = this.readBest();
     const isRecord = score > 0 && score > prevBest;
     if (isRecord) lsSet(LS_BEST, String(Math.round(score)));
@@ -253,30 +253,30 @@ export class Menu implements IMenu {
 
   // ---------- Extras ----------
 
-  /** Aktuell gewählte Farbe (z. B. für Vorschau-Rendering im Hintergrund). */
+  /** Currently selected color (e.g. for preview rendering in the background). */
   get color(): number {
     return this.selectedColor;
   }
 
-  /** Aktuell eingegebener, bereinigter Name. */
+  /** Currently entered, sanitized name. */
   get playerName(): string {
     return sanitizeName(this.nameInput.value);
   }
 
-  /** Gespeicherter Rekord (0, wenn keiner vorhanden). */
+  /** Stored record (0 if none exists). */
   readBest(): number {
     const v = Number.parseInt(lsGet(LS_BEST) ?? '', 10);
     return Number.isFinite(v) && v > 0 ? v : 0;
   }
 
-  /** Listener entfernen (falls das Menü jemals entsorgt wird). */
+  /** Remove listeners (in case the menu is ever disposed). */
   dispose(): void {
     window.removeEventListener('keydown', this.onKey);
     this.startEl.remove();
     this.overEl.remove();
   }
 
-  // ---------- intern ----------
+  // ---------- internal ----------
 
   private selectColor(c: number): void {
     this.selectedColor = c;
@@ -311,7 +311,7 @@ export class Menu implements IMenu {
 
   private readonly onKey = (e: KeyboardEvent): void => {
     if (this.screen === 'none') return;
-    // Kurze Sperre nach dem Einblenden, damit gehaltene Tasten nicht sofort weiterklicken
+    // Brief lockout after fade-in so held keys don't immediately click through
     if (performance.now() - this.shownAt < 400) return;
     if (this.screen === 'start') {
       if (e.key === 'Enter') { e.preventDefault(); this.start(); }

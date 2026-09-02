@@ -1,6 +1,6 @@
 /**
- * PostFX – Render → dezentes Bloom → Vignette/Chroma/Puls-Shader → OutputPass (Tonemapping + sRGB).
- * pulse(): kurzer Screen-Shake mit verstärkter chromatischer Aberration, klingt exponentiell ab.
+ * PostFX – render → subtle bloom → vignette/chroma/pulse shader → OutputPass (tonemapping + sRGB).
+ * pulse(): brief screen shake with boosted chromatic aberration, decays exponentially.
  */
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -11,7 +11,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import type { IPostFX } from '../core/contracts';
 
 const MAX_PIXEL_RATIO = 2;
-/** Abklingrate des Pulses (pro Sekunde, exponentiell) */
+/** Decay rate of the pulse (per second, exponential) */
 const PULSE_DECAY = 7;
 
 const VERTEX = /* glsl */ `
@@ -35,7 +35,7 @@ float hash(vec2 p) {
 }
 
 void main() {
-  // Screen-Shake: kleiner UV-Offset aus Rauschen, skaliert mit Puls
+  // Screen shake: small UV offset from noise, scaled by the pulse
   float shake = uPulse * 0.012;
   vec2 jitter = vec2(
     hash(vec2(uTime * 61.0, 1.0)) - 0.5,
@@ -43,7 +43,7 @@ void main() {
   ) * shake;
   vec2 uv = vUv + jitter;
 
-  // Chromatische Aberration radial zur Bildmitte
+  // Chromatic aberration radial to the image center
   vec2 centered = uv - 0.5;
   centered.x *= uAspect;
   float dist = length(centered);
@@ -58,7 +58,7 @@ void main() {
   float vig = smoothstep(0.95, 0.35, dist * (1.0 + uVignette * 0.4));
   col *= mix(1.0 - uVignette, 1.0, vig);
 
-  // Kurzer Weiß-Flash beim Puls
+  // Brief white flash on pulse
   col += uPulse * 0.06;
 
   gl_FragColor = vec4(col, 1.0);
@@ -141,7 +141,7 @@ export class PostFX implements IPostFX {
 
   // ---------- Extras ----------
 
-  /** Postprocessing ein-/ausschalten (aus → direktes renderer.render für schwache Geräte). */
+  /** Enable/disable postprocessing (off → direct renderer.render for low-end devices). */
   setEnabled(on: boolean): void {
     this.enabled = on;
   }
@@ -150,7 +150,7 @@ export class PostFX implements IPostFX {
     return this.enabled;
   }
 
-  /** Bloom-Intensität nachjustieren (Standard 0.35). */
+  /** Adjust bloom intensity (default 0.35). */
   setBloomStrength(strength: number): void {
     this.bloom.strength = strength;
   }
