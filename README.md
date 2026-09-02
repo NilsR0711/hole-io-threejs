@@ -70,7 +70,7 @@ src/
   fx/                  post-processing and particles
 ```
 
-Module interfaces live in `src/core/contracts.ts`; see [CLAUDE.md](CLAUDE.md) for architecture notes.
+Module interfaces live in `src/core/contracts.ts`.
 
 ## License
 
