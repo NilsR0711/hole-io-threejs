@@ -206,6 +206,75 @@ html, body {
   background: #fff;
 }
 
+/* ---------- Map picker ---------- */
+.maps {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  width: 100%;
+}
+.map-card {
+  appearance: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 3px;
+  min-height: 92px;
+  padding: 12px 14px 11px;
+  border-radius: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(135deg, var(--swatch-a, #3b82f6) 0%, var(--swatch-b, #a855f7) 100%);
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 22px rgba(0, 0, 0, 0.28);
+  transition: transform 0.15s ease, border-color 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+}
+.map-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 25%, rgba(0, 0, 0, 0.5) 100%);
+  pointer-events: none;
+}
+.map-card > * { position: relative; }
+.map-card:hover { transform: translateY(-2px); filter: saturate(1.1); }
+.map-card:active { transform: translateY(0) scale(0.98); }
+.map-card:not(.selected) { filter: saturate(0.75) brightness(0.9); }
+.map-card.selected {
+  border-color: #fff;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.55), 0 0 26px var(--swatch-b, #a855f7), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.map-card.selected::after {
+  content: "";
+  position: absolute;
+  top: 9px;
+  right: 10px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-4.9' fill='none' stroke='%230b0f1a' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px no-repeat;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.map-card:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.map-name {
+  padding-right: 22px; /* keep clear of the check mark */
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+}
+.map-tagline {
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.88);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+
 /* ---------- Overlays (menu / game over) ---------- */
 .overlay {
   position: absolute;
@@ -614,6 +683,14 @@ html, body {
   .score-pop { font-size: 18px; }
   .score-pop.big { font-size: 26px; }
   .final-score { font-size: 44px; }
+  .maps { gap: 8px; }
+  .map-card { min-height: 78px; padding: 9px 10px 8px; border-radius: 12px; }
+  .map-name { font-size: 13px; }
+  .map-tagline { font-size: 10px; }
+}
+
+@media (max-width: 359px) {
+  .maps { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {

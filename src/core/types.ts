@@ -2,9 +2,14 @@ import type * as THREE from 'three';
 
 /** Category of a swallowable object – determines points & look. */
 export type PropKind =
+  // Metro City
   | 'lamp' | 'hydrant' | 'bench' | 'trash' | 'mailbox' | 'tree' | 'bush'
   | 'car' | 'truck' | 'bus'
-  | 'house' | 'building' | 'tower' | 'human';
+  | 'house' | 'building' | 'tower' | 'human'
+  // Sunset Cove (see world/BeachProps.ts)
+  | 'palm' | 'umbrella' | 'lounger' | 'surfboard' | 'beachball' | 'sandcastle' | 'coconut' | 'seagull'
+  | 'tourist' | 'jetski' | 'buggy' | 'boat'
+  | 'icecream' | 'bar' | 'lifeguard' | 'bungalow' | 'hotel' | 'lighthouse';
 
 /** An object in the world that can fall into a hole. */
 export interface Prop {

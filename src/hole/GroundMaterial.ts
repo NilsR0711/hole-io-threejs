@@ -4,7 +4,8 @@
  * Technique: a regular MeshStandardMaterial is extended via `onBeforeCompile` with a
  * uniform array `uHoles` (x = world X, y = world Z, z = radius). The fragment
  * shader discards all fragments inside a hole circle, darkens a soft rim area
- * (fake ambient occlusion) and lays a subtle procedural pattern over the ground.
+ * (fake ambient occlusion) and lays a subtle procedural pattern over the ground
+ * ('asphalt': slabs + grime, 'sand': fine grain + faint ripples).
  *
  * The uniform objects are created once and shared by ALL patched materials
  * (ground, roads, sidewalks …) – a single `setHoles()` call updates everything.
@@ -74,8 +75,17 @@ for (int i = 0; i < HOLE_MAX; i++) {
 }
 `;
 
+export type GroundPatternStyle = 'asphalt' | 'sand';
+
+export interface GroundMaterialOptions {
+  /** Base colour (default: CONFIG.colors.ground) */
+  color?: number;
+  /** Procedural pattern (default 'asphalt') */
+  style?: GroundPatternStyle;
+}
+
 /** Ground pattern: large-scale noise + fine slab seams (ground only) */
-const FRAGMENT_PATTERN = /* glsl */ `
+const FRAGMENT_PATTERN_ASPHALT = /* glsl */ `
 {
   vec2 p = vHoleWorldPos.xz;
   float n = holeNoise(p * 0.045) * 0.6 + holeNoise(p * 0.21) * 0.3 + holeNoise(p * 0.9) * 0.1;
@@ -89,6 +99,28 @@ const FRAGMENT_PATTERN = /* glsl */ `
 }
 `;
 
+/** Sand: fine grain noise, sparse speckles and faint wind ripples */
+const FRAGMENT_PATTERN_SAND = /* glsl */ `
+{
+  vec2 p = vHoleWorldPos.xz;
+  float n = holeNoise(p * 0.07) * 0.5 + holeNoise(p * 0.45) * 0.3 + holeNoise(p * 2.6) * 0.2;
+  diffuseColor.rgb *= 0.9 + 0.2 * n;
+
+  float ripple = sin(p.x * 1.7 + holeNoise(p * 0.11) * 7.0 + p.y * 0.18);
+  float lines = smoothstep(0.78, 1.0, ripple);
+  diffuseColor.rgb *= 1.0 - 0.09 * lines;
+
+  float speck = holeHash(floor(p * 7.0));
+  diffuseColor.rgb *= 1.0 - 0.1 * step(0.94, speck);
+  diffuseColor.rgb += 0.05 * step(0.985, speck);
+}
+`;
+
+const FRAGMENT_PATTERNS: Record<GroundPatternStyle, string> = {
+  asphalt: FRAGMENT_PATTERN_ASPHALT,
+  sand: FRAGMENT_PATTERN_SAND,
+};
+
 const FRAGMENT_APPLY_RIM = /* glsl */ `
 diffuseColor.rgb *= holeRimShade;
 `;
@@ -100,15 +132,17 @@ export class GroundMaterial implements IGroundMaterial {
 
   private readonly uniforms: HoleUniforms;
   private readonly patched = new WeakSet<THREE.Material>();
+  readonly style: GroundPatternStyle;
 
-  constructor() {
+  constructor(options: GroundMaterialOptions = {}) {
+    this.style = options.style ?? 'asphalt';
     this.uniforms = {
       uHoles: { value: Array.from({ length: MAX_HOLES }, () => new THREE.Vector4(0, 0, 0, 0)) },
       uHoleCount: { value: 0 },
     };
 
     this.material = new THREE.MeshStandardMaterial({
-      color: CONFIG.colors.ground,
+      color: options.color ?? CONFIG.colors.ground,
       roughness: 0.95,
       metalness: 0.0,
     });
@@ -144,7 +178,8 @@ export class GroundMaterial implements IGroundMaterial {
     this.patched.add(mat);
 
     const uniforms = this.uniforms;
-    const cacheKey = withPattern ? 'hole-cutout-ground' : 'hole-cutout';
+    const pattern = FRAGMENT_PATTERNS[this.style];
+    const cacheKey = withPattern ? `hole-cutout-ground-${this.style}` : 'hole-cutout';
 
     mat.onBeforeCompile = (shader: CompiledShader) => {
       shader.uniforms.uHoles = uniforms.uHoles;
@@ -159,7 +194,7 @@ export class GroundMaterial implements IGroundMaterial {
         .replace('#include <clipping_planes_fragment>', `${FRAGMENT_CUTOUT}\n#include <clipping_planes_fragment>`);
 
       const colorInject = withPattern
-        ? `#include <color_fragment>\n${FRAGMENT_PATTERN}\n${FRAGMENT_APPLY_RIM}`
+        ? `#include <color_fragment>\n${pattern}\n${FRAGMENT_APPLY_RIM}`
         : `#include <color_fragment>\n${FRAGMENT_APPLY_RIM}`;
       frag = frag.replace('#include <color_fragment>', colorInject);
 

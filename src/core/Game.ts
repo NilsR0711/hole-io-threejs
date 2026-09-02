@@ -8,7 +8,7 @@ import { EventBus, type GamePhase, type HoleState, type Prop } from './types';
 import type { IHoleVisual, IPlayerController, ISwallowSystem, IMenu, IAudioSystem, IParticles } from './contracts';
 import { Input } from './Input';
 import { CameraRig } from './CameraRig';
-import { City } from '../world';
+import { City, getMap, type MapId, type MapTheme } from '../world';
 import { GroundMaterial, HoleVisual, PlayerController, createHoleState } from '../hole';
 import { SwallowSystem } from '../physics';
 import { BotController, BOT_NAMES, BOT_COLORS } from '../ai';
@@ -34,6 +34,8 @@ const MENU_ORBIT_HEIGHT = 30;
 const MENU_ORBIT_SPEED = 0.12;
 /** Ground layer detection: meshes flatter than this value get the hole shader */
 const GROUND_LAYER_MAX_HEIGHT = 0.4;
+/** Debounce for rebuilding the menu backdrop after a map selection (ms) */
+const MAP_CHANGE_DEBOUNCE = 300;
 
 export class Game {
   // ------------------------------------------------------------- Rendering
@@ -45,8 +47,10 @@ export class Game {
   private fallbackLight: THREE.DirectionalLight | null = null;
 
   // ---------------------------------------------------------------- World
+  private theme: MapTheme;
   private city: City;
   private groundMaterial: GroundMaterial;
+  private mapChangeTimer = 0;
   private readonly patchedMaterials = new Set<THREE.Material>();
   /** Everything the City added to the scene (root, ground, lights) – for the reset */
   private readonly cityObjects: THREE.Object3D[] = [];
@@ -105,15 +109,19 @@ export class Game {
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-    // Scene
-    this.scene.background = new THREE.Color(CONFIG.colors.sky);
-    this.scene.fog = new THREE.Fog(CONFIG.colors.sky, CONFIG.colors.fogNear, CONFIG.colors.fogFar);
-
     this.cameraRig = new CameraRig(window.innerWidth / Math.max(1, window.innerHeight));
+
+    // Menu first – it restores the persisted map selection the world is built from
+    this.menu = new Menu(uiRoot);
+    this.theme = getMap(this.menu.selectedMap);
+
+    // Scene
+    this.scene.background = new THREE.Color(this.theme.sky);
+    this.scene.fog = new THREE.Fog(this.theme.sky, this.theme.fogNear, this.theme.fogFar);
 
     // World
     this.city = this.createCity();
-    this.groundMaterial = new GroundMaterial();
+    this.groundMaterial = this.createGroundMaterial();
     this.attachCity();
 
     // Systems
@@ -122,11 +130,12 @@ export class Game {
     this.swallow = new SwallowSystem();
     this.bots = new BotController(this.roundSeed);
     this.hud = new HUD(uiRoot);
-    this.menu = new Menu(uiRoot);
     this.audio = new AudioSystem();
     this.postfx = new PostFX(this.renderer, this.scene, this.cameraRig.camera);
     this.particles = new Particles();
     this.scene.add(this.particles.object);
+    this.applyTheme();
+    this.menu.onMapChange((id) => this.onMapSelected(id));
 
     this.hud.setMuted(this.audio.muted);
     this.hud.onToggleMute(() => {
@@ -160,6 +169,7 @@ export class Game {
     window.removeEventListener('resize', this.onResize);
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.input.dispose();
+    this.cancelMapChange();
     this.clearHoles();
     this.renderer.dispose();
   }
@@ -178,12 +188,14 @@ export class Game {
     this.setPhase('menu');
     this.hud.hide();
     this.buildWorld(false);
-    this.menu.showStart((name, color) => this.startRound(name, color));
+    this.menu.showStart((name, color, mapId) => this.startRound(name, color, mapId));
   }
 
-  private startRound(playerName: string, colorHex: number): void {
+  private startRound(playerName: string, colorHex: number, mapId: MapId = this.theme.id): void {
     this.lastPlayerName = playerName.trim() || 'Player';
     this.lastPlayerColor = colorHex;
+    this.cancelMapChange();
+    this.theme = getMap(mapId);
 
     this.audio.unlock();
     this.audio.setMusic(true);
@@ -231,7 +243,7 @@ export class Game {
         playerId: this.player.id,
         eaten: !this.player.alive,
       },
-      () => this.startRound(this.lastPlayerName, this.lastPlayerColor),
+      () => this.startRound(this.lastPlayerName, this.lastPlayerColor, this.theme.id),
     );
   }
 
@@ -272,7 +284,7 @@ export class Game {
 
   private addHole(hole: HoleState): void {
     this.holes.push(hole);
-    const visual = new HoleVisual(hole);
+    const visual = new HoleVisual(hole, this.theme.ground, this.theme.holeInner);
     this.visuals.push(visual);
     this.scene.add(visual.object);
   }
@@ -306,19 +318,52 @@ export class Game {
 
     this.roundSeed = (this.roundSeed * 1103515245 + 12345) % 2147483647;
     this.city = this.createCity();
-    this.groundMaterial = new GroundMaterial();
+    this.groundMaterial = this.createGroundMaterial();
     this.bots.reset();
     this.attachCity();
+    this.applyTheme();
   }
 
-  /** Creates the city and remembers all objects it added to the scene */
+  /** Creates the city for the current theme and remembers all objects it added to the scene */
   private createCity(): City {
     const before = new Set(this.scene.children);
-    const city = new City(this.scene, this.roundSeed);
+    const city = new City(this.scene, this.roundSeed, this.theme);
     for (const child of this.scene.children) {
       if (!before.has(child)) this.cityObjects.push(child);
     }
     return city;
+  }
+
+  private createGroundMaterial(): GroundMaterial {
+    return new GroundMaterial({ color: this.theme.ground, style: this.theme.groundPatternStyle });
+  }
+
+  /** Sky, fog, exposure and bloom from the current theme */
+  private applyTheme(): void {
+    const t = this.theme;
+    this.scene.background = new THREE.Color(t.sky);
+    this.scene.fog = new THREE.Fog(t.sky, t.fogNear, t.fogFar);
+    this.renderer.toneMappingExposure = t.toneMappingExposure;
+    this.postfx.setBloomStrength(t.bloomStrength);
+  }
+
+  /** Map picked on the start screen: rebuild the backdrop (debounced) */
+  private onMapSelected(id: MapId): void {
+    this.cancelMapChange();
+    if (id === this.theme.id) return;
+    this.mapChangeTimer = window.setTimeout(() => {
+      this.mapChangeTimer = 0;
+      if (this.phase !== 'menu') return;
+      this.theme = getMap(id);
+      this.buildWorld(false);
+    }, MAP_CHANGE_DEBOUNCE);
+  }
+
+  private cancelMapChange(): void {
+    if (this.mapChangeTimer) {
+      window.clearTimeout(this.mapChangeTimer);
+      this.mapChangeTimer = 0;
+    }
   }
 
   /** Attach the city to the scene, apply the hole shader to ground layers, ensure lighting */
@@ -333,8 +378,9 @@ export class Game {
     this.city.root.traverse((obj: THREE.Object3D) => {
       if (!(obj instanceof THREE.Mesh) || obj === this.city.ground) return;
       const mesh = obj as THREE.Mesh;
-      const flagged = mesh.userData['isGroundLayer'] === true;
-      if (!flagged && !this.isFlatGeometry(mesh.geometry)) return;
+      const flag = mesh.userData['isGroundLayer'];
+      if (flag === false) return;
+      if (flag !== true && !this.isFlatGeometry(mesh.geometry)) return;
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const mat of mats) {
         if (this.patchedMaterials.has(mat)) continue;
@@ -475,12 +521,13 @@ export class Game {
 
     this.menuAngle += dt * MENU_ORBIT_SPEED;
     const cam = this.cameraRig.camera;
+    const [fx, fz] = this.theme.menuFocus;
     cam.position.set(
-      Math.cos(this.menuAngle) * MENU_ORBIT_RADIUS,
+      fx + Math.cos(this.menuAngle) * MENU_ORBIT_RADIUS,
       MENU_ORBIT_HEIGHT,
-      Math.sin(this.menuAngle) * MENU_ORBIT_RADIUS,
+      fz + Math.sin(this.menuAngle) * MENU_ORBIT_RADIUS,
     );
-    this.tmpVec.set(0, 0, 0);
+    this.tmpVec.set(fx, 0, fz);
     cam.lookAt(this.tmpVec);
     this.updateShadowTarget(this.tmpVec);
   }
@@ -536,6 +583,7 @@ export class Game {
 
   /** Move bots, physics/swallowing, ground shader, bot respawn */
   private simulateBots(dt: number): void {
+    this.city.update(dt);
     this.collectAlive();
     this.bots.update(dt, this.aliveBots, this.aliveHoles, this.city);
     this.swallow.update(dt, this.aliveHoles, this.city, this.bus);

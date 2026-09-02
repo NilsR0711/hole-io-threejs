@@ -166,7 +166,11 @@ export class HoleVisual implements IHoleVisual {
   private visRadius: number;
   private time = 0;
 
-  constructor(state: HoleState) {
+  /**
+   * @param groundColor Ground colour of the current map (blended into the hole lip)
+   * @param innerColor  Colour of the inner wall / depth
+   */
+  constructor(state: HoleState, groundColor: number = CONFIG.colors.ground, innerColor: number = CONFIG.colors.holeInner) {
     this.object = new THREE.Group();
     this.object.name = `Hole:${state.name}`;
     this.object.position.copy(state.position);
@@ -178,13 +182,13 @@ export class HoleVisual implements IHoleVisual {
 
     // --- Inner wall
     this.wallGeo = new THREE.CylinderGeometry(1, 0.85, WALL_DEPTH, WALL_SEGMENTS, 1, true);
-    const lip = new THREE.Color(CONFIG.colors.ground).lerp(new THREE.Color(CONFIG.colors.holeInner), 0.45);
+    const lip = new THREE.Color(groundColor).lerp(new THREE.Color(innerColor), 0.45);
     this.wallMat = new THREE.ShaderMaterial({
       vertexShader: WALL_VERTEX,
       fragmentShader: WALL_FRAGMENT,
       uniforms: {
         uLipColor: { value: lip },
-        uInnerColor: { value: new THREE.Color(CONFIG.colors.holeInner) },
+        uInnerColor: { value: new THREE.Color(innerColor) },
         uTime: { value: 0 },
       },
       side: THREE.BackSide,

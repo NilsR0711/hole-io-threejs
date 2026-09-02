@@ -26,7 +26,10 @@ export const CONFIG = {
   gravity: 28,
   /** Depth below which a fallen object counts as swallowed */
   swallowDepth: -6,
-  /** Colors */
+  /**
+   * Colors – Metro City defaults. Every map theme (src/world/maps) carries its own
+   * palette that overrides these values at runtime.
+   */
   colors: {
     sky: 0x0b0f1a,
     fogNear: 60,

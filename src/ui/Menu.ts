@@ -1,13 +1,15 @@
 /**
- * Menu – start screen (name, color, play) and game-over screen (rank, score, record, leaderboard).
- * Persisted via localStorage: holeio.name, holeio.color, holeio.best
+ * Menu – start screen (name, color, map, play) and game-over screen (rank, score, record, leaderboard).
+ * Persisted via localStorage: holeio.name, holeio.color, holeio.map, holeio.best
  */
 import type { IMenu } from '../core/contracts';
 import type { HoleState } from '../core/types';
+import { MAPS, DEFAULT_MAP_ID, isMapId, type MapId } from '../world/maps';
 import { LeaderboardView, formatScore } from './leaderboard';
 
 const LS_NAME = 'holeio.name';
 const LS_COLOR = 'holeio.color';
+const LS_MAP = 'holeio.map';
 const LS_BEST = 'holeio.best';
 
 const DEFAULT_NAME = 'You';
@@ -33,6 +35,10 @@ function lsSet(key: string, value: string): void {
   try { localStorage.setItem(key, value); } catch { /* private mode or similar – ignore */ }
 }
 
+function hexCss(c: number): string {
+  return '#' + c.toString(16).padStart(6, '0');
+}
+
 function sanitizeName(raw: string): string {
   const s = raw.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
   return s.length > 0 ? s : DEFAULT_NAME;
@@ -48,7 +54,10 @@ export class Menu implements IMenu {
   private readonly bestEl: HTMLDivElement;
   private readonly bestValue: HTMLElement;
   private selectedColor = DEFAULT_COLOR;
-  private onStart: ((name: string, color: number) => void) | null = null;
+  private readonly mapEls: HTMLButtonElement[] = [];
+  private selectedMapId: MapId = DEFAULT_MAP_ID;
+  private onStart: ((name: string, color: number, mapId: MapId) => void) | null = null;
+  private onMapChangeCb: ((mapId: MapId) => void) | null = null;
 
   // Game Over
   private readonly overEl: HTMLDivElement;
@@ -119,6 +128,41 @@ export class Menu implements IMenu {
     }
     colorField.append(colorLabel, swatches);
 
+    // Map picker: one card per theme, side by side
+    const mapField = document.createElement('div');
+    mapField.className = 'field';
+    const mapLabel = document.createElement('span');
+    mapLabel.className = 'label';
+    mapLabel.id = 'map-label';
+    mapLabel.textContent = 'Map';
+    const maps = document.createElement('div');
+    maps.className = 'maps';
+    maps.setAttribute('role', 'radiogroup');
+    maps.setAttribute('aria-labelledby', mapLabel.id);
+    const storedMap = lsGet(LS_MAP);
+    if (isMapId(storedMap)) this.selectedMapId = storedMap;
+    for (const m of MAPS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'map-card';
+      b.setAttribute('role', 'radio');
+      b.dataset['map'] = m.id;
+      b.style.setProperty('--swatch-a', hexCss(m.swatch[0]));
+      b.style.setProperty('--swatch-b', hexCss(m.swatch[1]));
+      const name = document.createElement('span');
+      name.className = 'map-name';
+      name.textContent = m.name;
+      const tagline = document.createElement('span');
+      tagline.className = 'map-tagline';
+      tagline.textContent = m.tagline;
+      b.append(name, tagline);
+      b.addEventListener('click', () => this.selectMap(m.id, true));
+      b.addEventListener('keydown', (e) => this.onMapKey(e, m.id));
+      maps.appendChild(b);
+      this.mapEls.push(b);
+    }
+    mapField.append(mapLabel, maps);
+
     const playBtn = document.createElement('button');
     playBtn.type = 'button';
     playBtn.className = 'btn';
@@ -135,7 +179,7 @@ export class Menu implements IMenu {
     this.bestValue = document.createElement('strong');
     this.bestEl.appendChild(this.bestValue);
 
-    card.append(title, subtitle, nameField, colorField, playBtn, rules, this.bestEl);
+    card.append(title, subtitle, nameField, colorField, mapField, playBtn, rules, this.bestEl);
     this.startEl.appendChild(card);
 
     // ---------- Game Over ----------
@@ -189,11 +233,12 @@ export class Menu implements IMenu {
 
     window.addEventListener('keydown', this.onKey);
     this.selectColor(this.selectedColor);
+    this.selectMap(this.selectedMapId, false);
   }
 
   // ---------- IMenu ----------
 
-  showStart(onStart: (playerName: string, colorHex: number) => void): void {
+  showStart(onStart: (playerName: string, colorHex: number, mapId: MapId) => void): void {
     this.onStart = onStart;
     this.overEl.classList.remove('visible');
     this.nameInput.value = lsGet(LS_NAME) ?? this.nameInput.value ?? DEFAULT_NAME;
@@ -244,6 +289,14 @@ export class Menu implements IMenu {
     this.shownAt = performance.now();
   }
 
+  onMapChange(cb: (mapId: MapId) => void): void {
+    this.onMapChangeCb = cb;
+  }
+
+  get selectedMap(): MapId {
+    return this.selectedMapId;
+  }
+
   hide(): void {
     this.startEl.classList.remove('visible');
     this.overEl.classList.remove('visible');
@@ -286,6 +339,37 @@ export class Menu implements IMenu {
     }
   }
 
+  private selectMap(id: MapId, notify: boolean): void {
+    const changed = id !== this.selectedMapId;
+    this.selectedMapId = id;
+    lsSet(LS_MAP, id);
+    for (const el of this.mapEls) {
+      const active = el.dataset['map'] === id;
+      el.classList.toggle('selected', active);
+      el.setAttribute('aria-checked', active ? 'true' : 'false');
+      el.tabIndex = active ? 0 : -1;
+    }
+    if (notify && changed) this.onMapChangeCb?.(id);
+  }
+
+  /** Radio-group keyboard handling: arrows move the selection, Space/Enter confirm */
+  private onMapKey(e: KeyboardEvent, id: MapId): void {
+    const idx = MAPS.findIndex((m) => m.id === id);
+    let next = -1;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % MAPS.length;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (idx - 1 + MAPS.length) % MAPS.length;
+    else if (e.key === ' ') {
+      e.preventDefault();
+      this.selectMap(id, true);
+      return;
+    }
+    if (next < 0) return;
+    e.preventDefault();
+    const target = MAPS[next];
+    this.selectMap(target.id, true);
+    this.mapEls[next]?.focus();
+  }
+
   private refreshBest(valueEl: HTMLElement, wrap: HTMLElement): void {
     const best = this.readBest();
     wrap.hidden = best <= 0;
@@ -299,7 +383,7 @@ export class Menu implements IMenu {
     lsSet(LS_NAME, name);
     const cb = this.onStart;
     this.hide();
-    cb(name, this.selectedColor);
+    cb(name, this.selectedColor, this.selectedMapId);
   }
 
   private restart(): void {

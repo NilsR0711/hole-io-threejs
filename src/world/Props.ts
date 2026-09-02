@@ -16,6 +16,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { PropKind } from '../core/types';
+import { createBeachProp, isBeachKind } from './BeachProps';
 
 /** Factory result. Extends the contract signature with halfExtents for tight placement checks. */
 export interface PropBuild {
@@ -32,6 +33,8 @@ export interface PropBuild {
 export interface PropHint {
   /** Edge length of the footprint (buildings/towers) */
   footprint?: number;
+  /** Depth of the footprint (defaults to `footprint`; used by beach hotels) */
+  depth?: number;
   /** Number of storeys */
   storeys?: number;
 }
@@ -67,7 +70,7 @@ export const PROP_MATERIAL: THREE.MeshStandardMaterial = (() => {
 
 const geoCache = new Map<string, THREE.BufferGeometry>();
 
-function cachedGeo(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
+export function cachedGeo(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
   let g = geoCache.get(key);
   if (!g) {
     g = make();
@@ -77,29 +80,29 @@ function cachedGeo(key: string, make: () => THREE.BufferGeometry): THREE.BufferG
 }
 
 /** Box, base at y=0 */
-function boxGeo(w: number, h: number, d: number): THREE.BufferGeometry {
+export function boxGeo(w: number, h: number, d: number): THREE.BufferGeometry {
   return cachedGeo(`box:${w}:${h}:${d}`, () => new THREE.BoxGeometry(w, h, d).translate(0, h / 2, 0));
 }
 /** Cylinder (upright), base at y=0 */
-function cylGeo(rTop: number, rBot: number, h: number, seg = 12): THREE.BufferGeometry {
+export function cylGeo(rTop: number, rBot: number, h: number, seg = 12): THREE.BufferGeometry {
   return cachedGeo(`cyl:${rTop}:${rBot}:${h}:${seg}`, () =>
     new THREE.CylinderGeometry(rTop, rBot, h, seg).translate(0, h / 2, 0),
   );
 }
 /** Cylinder with axis along X (wheels, lids), centered */
-function cylXGeo(r: number, len: number, seg = 12): THREE.BufferGeometry {
+export function cylXGeo(r: number, len: number, seg = 12): THREE.BufferGeometry {
   return cachedGeo(`cylx:${r}:${len}:${seg}`, () => new THREE.CylinderGeometry(r, r, len, seg).rotateZ(Math.PI / 2));
 }
 /** Cone, base at y=0 */
-function coneGeo(r: number, h: number, seg = 8): THREE.BufferGeometry {
+export function coneGeo(r: number, h: number, seg = 8): THREE.BufferGeometry {
   return cachedGeo(`cone:${r}:${h}:${seg}`, () => new THREE.ConeGeometry(r, h, seg).translate(0, h / 2, 0));
 }
 /** Sphere, centered */
-function sphereGeo(r: number, seg = 10): THREE.BufferGeometry {
+export function sphereGeo(r: number, seg = 10): THREE.BufferGeometry {
   return cachedGeo(`sph:${r}:${seg}`, () => new THREE.SphereGeometry(r, seg, Math.max(6, Math.floor(seg * 0.75))));
 }
 /** Capsule, centered */
-function capsuleGeo(r: number, len: number): THREE.BufferGeometry {
+export function capsuleGeo(r: number, len: number): THREE.BufferGeometry {
   return cachedGeo(`cap:${r}:${len}`, () => new THREE.CapsuleGeometry(r, len, 3, 8));
 }
 
@@ -107,7 +110,7 @@ function capsuleGeo(r: number, len: number): THREE.BufferGeometry {
 // Parts → merged geometry
 // ---------------------------------------------------------------------------
 
-interface Part {
+export interface Part {
   geo: THREE.BufferGeometry;
   color: number;
   /** Emissive color (sRGB hex) */
@@ -118,6 +121,9 @@ interface Part {
   y?: number;
   z?: number;
   rotY?: number;
+  /** Optional tilt (Euler XYZ, radians) – only used by props that need leaning parts */
+  rotX?: number;
+  rotZ?: number;
   sx?: number;
   sy?: number;
   sz?: number;
@@ -128,15 +134,17 @@ const tmpMatrix = new THREE.Matrix4();
 const tmpPos = new THREE.Vector3();
 const tmpQuat = new THREE.Quaternion();
 const tmpScale = new THREE.Vector3();
+const tmpEuler = new THREE.Euler();
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 /** Merges parts into one geometry with attributes color + aEmissive (cached by key). */
-function assemble(key: string, parts: readonly Part[]): THREE.BufferGeometry {
+export function assemble(key: string, parts: readonly Part[]): THREE.BufferGeometry {
   return cachedGeo(`merged:${key}`, () => {
     const pieces: THREE.BufferGeometry[] = [];
     for (const p of parts) {
       const g = p.geo.clone();
-      tmpQuat.setFromAxisAngle(Y_AXIS, p.rotY ?? 0);
+      if (p.rotX || p.rotZ) tmpQuat.setFromEuler(tmpEuler.set(p.rotX ?? 0, p.rotY ?? 0, p.rotZ ?? 0, 'XYZ'));
+      else tmpQuat.setFromAxisAngle(Y_AXIS, p.rotY ?? 0);
       tmpMatrix.compose(tmpPos.set(p.x ?? 0, p.y ?? 0, p.z ?? 0), tmpQuat, tmpScale.set(p.sx ?? 1, p.sy ?? 1, p.sz ?? 1));
       g.applyMatrix4(tmpMatrix);
       const n = g.getAttribute('position').count;
@@ -172,7 +180,7 @@ function assemble(key: string, parts: readonly Part[]): THREE.BufferGeometry {
 }
 
 /** Creates the finished mesh of a merged prop */
-function mergedMesh(key: string, parts: readonly Part[]): THREE.Mesh {
+export function mergedMesh(key: string, parts: readonly Part[]): THREE.Mesh {
   const m = new THREE.Mesh(assemble(key, parts), PROP_MATERIAL);
   m.castShadow = true;
   m.receiveShadow = true;
@@ -344,7 +352,7 @@ function facadeMaterials(group: 'b' | 't', idx: number): THREE.MeshStandardMater
  * and one window per ~2.5 units of width. Base at y=0.
  * Material groups: 0 +x, 1 -x, 2 +y (roof), 3 -y, 4 +z, 5 -z.
  */
-function facadeGeo(w: number, h: number, d: number, storeys: number): THREE.BufferGeometry {
+export function facadeGeo(w: number, h: number, d: number, storeys: number): THREE.BufferGeometry {
   return cachedGeo(`facade:${w}:${h}:${d}:${storeys}`, () => {
     const g = new THREE.BoxGeometry(w, h, d);
     g.translate(0, h / 2, 0);
@@ -400,17 +408,17 @@ const ROOF_GREY = 0x4a5066;
 // Helpers
 // ---------------------------------------------------------------------------
 
-function pickIdx(len: number, rng: () => number): number {
+export function pickIdx(len: number, rng: () => number): number {
   return Math.min(len - 1, Math.floor(rng() * len));
 }
-function irange(rng: () => number, min: number, max: number): number {
+export function irange(rng: () => number, min: number, max: number): number {
   return min + Math.floor(rng() * (max - min + 1));
 }
-function build(mesh: THREE.Object3D, hx: number, hz: number, height: number, mass: number): PropBuild {
+export function build(mesh: THREE.Object3D, hx: number, hz: number, height: number, mass: number): PropBuild {
   return { mesh, radius: Math.hypot(hx, hz), height, mass, halfExtents: { x: hx, z: hz } };
 }
 /** Slightly scales a finished prop (organic objects) – radius/height/mass follow along. */
-function jitterScale(b: PropBuild, rng: () => number, min = 0.9, max = 1.15): PropBuild {
+export function jitterScale(b: PropBuild, rng: () => number, min = 0.9, max = 1.15): PropBuild {
   const s = min + rng() * (max - min);
   b.mesh.scale.setScalar(s);
   b.mesh.rotation.y = rng() * Math.PI * 2;
@@ -689,6 +697,7 @@ function makeTower(rng: () => number, hint: PropHint): PropBuild {
  * The mesh origin is at the base (y=0 = ground).
  */
 export function createProp(kind: PropKind, rng: () => number, hint: PropHint = {}): PropBuild {
+  if (isBeachKind(kind)) return createBeachProp(kind, rng, hint);
   switch (kind) {
     case 'lamp':
       return makeLamp();
@@ -718,6 +727,8 @@ export function createProp(kind: PropKind, rng: () => number, hint: PropHint = {
       return makeBuilding(rng, hint);
     case 'tower':
       return makeTower(rng, hint);
+    default:
+      throw new Error(`Props: unknown prop kind "${kind as string}"`);
   }
 }
 

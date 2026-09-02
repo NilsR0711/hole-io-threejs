@@ -4,6 +4,7 @@
  */
 import type * as THREE from 'three';
 import type { EventBus, HoleState, Prop } from './types';
+import type { MapId } from '../world/maps/MapTheme';
 
 /** src/world/City.ts */
 export interface ICity {
@@ -86,7 +87,11 @@ export interface IHUD {
 
 /** src/ui/Menu.ts */
 export interface IMenu {
-  showStart(onStart: (playerName: string, colorHex: number) => void): void;
+  showStart(onStart: (playerName: string, colorHex: number, mapId: MapId) => void): void;
+  /** Fires whenever the player picks another map on the start screen (for the backdrop) */
+  onMapChange(cb: (mapId: MapId) => void): void;
+  /** Currently selected map (persisted in localStorage) */
+  readonly selectedMap: MapId;
   showGameOver(result: { rank: number; total: number; score: number; leaderboard: readonly HoleState[]; playerId: number; eaten?: boolean }, onRestart: () => void): void;
   hide(): void;
 }

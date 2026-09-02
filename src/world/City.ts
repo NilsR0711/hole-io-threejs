@@ -1,10 +1,11 @@
 /**
- * Procedural grid city + spatial hash.
+ * Procedural grid city + spatial hash – theme-driven.
  *
  * Layout: blocks of 22 units, roads 6 units wide. The center block is an open
- * plaza (spawn). Every other block gets a type (residential, downtown, park,
- * parking) and is filled accordingly. Along the roads stand lamps, parked cars,
- * hydrants, mailboxes and pedestrians; on the roads a few buses/trucks.
+ * plaza (spawn). What fills the blocks, roads and horizon is decided by the
+ * MapTheme (see maps/): City only owns the shared machinery – the grid, the
+ * spatial hash, footprint overlap tests, place/scatter, spawn search, lighting
+ * from theme values and the shadow camera.
  *
  * Overlaps are avoided during generation via oriented footprint rectangles (SAT);
  * at runtime the spatial hash (cell size 8) serves fast proximity queries.
@@ -14,6 +15,8 @@ import { CONFIG } from '../core/config';
 import type { ICity } from '../core/contracts';
 import type { Prop, PropKind } from '../core/types';
 import { createProp, type PropHint } from './Props';
+import type { CityBuilder, CityLayout, MapTheme, ThemeExtras } from './maps/MapTheme';
+import { METRO_CITY } from './maps/metroCity';
 
 const BLOCK = 22;
 const ROAD = 6;
@@ -28,7 +31,13 @@ const PLACE_MARGIN = 0.3;
 /** Largest prop radius (tower 10×10 → ~7.1); determines the search range in the hash */
 const MAX_PROP_RADIUS = 7.5;
 
-type BlockType = 'residential' | 'downtown' | 'park' | 'parking' | 'plaza';
+export const CITY_LAYOUT: CityLayout = Object.freeze({
+  block: BLOCK,
+  road: ROAD,
+  sidewalk: SIDEWALK,
+  interior: INTERIOR,
+  plazaClear: PLAZA_CLEAR,
+});
 
 /** Oriented rectangle (generation only) */
 interface Footprint {
@@ -74,38 +83,42 @@ function obbOverlap(a: Footprint, b: Footprint, margin: number): boolean {
   return true;
 }
 
-const tmpMat = new THREE.Matrix4();
 const tmpPos = new THREE.Vector3();
-const tmpQuat = new THREE.Quaternion();
-const tmpScale = new THREE.Vector3();
-const yAxis = new THREE.Vector3(0, 1, 0);
 
-export class City implements ICity {
+export class City implements ICity, CityBuilder {
   readonly props: Prop[] = [];
   readonly root = new THREE.Group();
   readonly ground: THREE.Mesh;
   readonly half: number;
+  readonly size: number;
+  readonly layout = CITY_LAYOUT;
+  readonly theme: MapTheme;
 
   /** Roads, sidewalks, markings – flat meshes just above the ground (y ≈ 0.02–0.05) */
   readonly overlays: THREE.Mesh[] = [];
-  /** Warm key light with shadows */
+  /** Key light with shadows */
   readonly sun: THREE.DirectionalLight;
   readonly hemi: THREE.HemisphereLight;
+  readonly fill: THREE.DirectionalLight;
   /** Number of blocks per axis (odd, center = plaza) */
   readonly blocksPerAxis: number;
+  /** Road center lines (applies to both X and Z direction) */
+  readonly roadCoords: number[] = [];
+  readonly blockCoords: number[] = [];
+  readonly rng: () => number;
 
-  private readonly rng: () => number;
   private readonly cells = new Map<number, Prop[]>();
   private readonly footprints: Footprint[] = [];
+  private readonly blockers: Footprint[] = [];
   private readonly scratch: Prop[] = [];
-  private readonly sunOffset = new THREE.Vector3(40, 70, 30);
+  private readonly sunOffset = new THREE.Vector3();
+  private readonly extras: ThemeExtras | null;
   private nextId = 1;
-  /** Road center lines (applies to both X and Z direction) */
-  private readonly roadCoords: number[] = [];
-  private readonly blockCoords: number[] = [];
 
-  constructor(scene: THREE.Scene, seed = 1337) {
+  constructor(scene: THREE.Scene, seed = 1337, theme: MapTheme = METRO_CITY) {
+    this.theme = theme;
     this.rng = mulberry32(seed);
+    this.size = CONFIG.citySize;
     this.half = CONFIG.citySize / 2;
 
     const pitch = BLOCK + ROAD;
@@ -121,7 +134,7 @@ export class City implements ICity {
     const groundSize = CONFIG.citySize + 40;
     this.ground = new THREE.Mesh(
       new THREE.PlaneGeometry(groundSize, groundSize),
-      new THREE.MeshStandardMaterial({ color: CONFIG.colors.ground, roughness: 1, metalness: 0 }),
+      new THREE.MeshStandardMaterial({ color: theme.ground, roughness: 1, metalness: 0 }),
     );
     this.ground.rotation.x = -Math.PI / 2;
     this.ground.receiveShadow = true;
@@ -129,13 +142,14 @@ export class City implements ICity {
     scene.add(this.ground);
 
     // Atmosphere
-    scene.background = new THREE.Color(CONFIG.colors.sky);
-    scene.fog = new THREE.Fog(CONFIG.colors.sky, CONFIG.colors.fogNear, CONFIG.colors.fogFar);
+    scene.background = new THREE.Color(theme.sky);
+    scene.fog = new THREE.Fog(theme.sky, theme.fogNear, theme.fogFar);
 
     // Lighting
-    this.hemi = new THREE.HemisphereLight(0x7f8fd0, 0x2a2733, 0.95);
+    this.hemi = new THREE.HemisphereLight(theme.hemi.sky, theme.hemi.ground, theme.hemi.intensity);
     scene.add(this.hemi);
-    this.sun = new THREE.DirectionalLight(0xffdcb8, 2.1);
+    this.sunOffset.set(theme.sun.position[0], theme.sun.position[1], theme.sun.position[2]);
+    this.sun = new THREE.DirectionalLight(theme.sun.color, theme.sun.intensity);
     this.sun.position.copy(this.sunOffset);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -150,17 +164,19 @@ export class City implements ICity {
     this.sun.shadow.normalBias = 0.03;
     scene.add(this.sun);
     scene.add(this.sun.target);
-    const fill = new THREE.DirectionalLight(0x5e6cc8, 0.35);
-    fill.position.set(-50, 40, -30);
-    scene.add(fill);
+    this.fill = new THREE.DirectionalLight(theme.fill.color, theme.fill.intensity);
+    this.fill.position.set(theme.fill.position[0], theme.fill.position[1], theme.fill.position[2]);
+    scene.add(this.fill);
 
     this.root.name = 'city';
     scene.add(this.root);
 
-    this.buildRoads();
-    this.buildSkyline();
-    this.populate();
-    this.fillStreets();
+    // Content – delegated to the theme (order matters for seed reproducibility)
+    theme.buildRoads(this);
+    theme.buildSkyline(this);
+    theme.populate(this);
+    theme.fillStreets(this);
+    this.extras = theme.extras ? theme.extras(this, scene) ?? null : null;
   }
 
   // -------------------------------------------------------------------------
@@ -279,6 +295,11 @@ export class City implements ICity {
     this.sun.target.updateMatrixWorld();
   }
 
+  /** Advance animated theme scenery (ocean waves …) */
+  update(dt: number): void {
+    this.extras?.update?.(dt);
+  }
+
   /** Number of props not yet swallowed */
   get aliveCount(): number {
     let n = 0;
@@ -322,120 +343,29 @@ export class City implements ICity {
   }
 
   // -------------------------------------------------------------------------
-  // Roads, sidewalks, plaza, skyline
+  // CityBuilder – used by the theme hooks
   // -------------------------------------------------------------------------
 
-  private addOverlay(mesh: THREE.Mesh): void {
+  addOverlay(mesh: THREE.Mesh): void {
     mesh.receiveShadow = true;
     mesh.castShadow = false;
     this.overlays.push(mesh);
     this.root.add(mesh);
   }
 
-  private buildRoads(): void {
-    const size = CONFIG.citySize;
-    const roadMat = new THREE.MeshStandardMaterial({ color: CONFIG.colors.road, roughness: 0.95 });
-    const alongZ = new THREE.PlaneGeometry(ROAD, size).rotateX(-Math.PI / 2);
-    const alongX = new THREE.PlaneGeometry(size, ROAD).rotateX(-Math.PI / 2);
-    for (const c of this.roadCoords) {
-      const rz = new THREE.Mesh(alongZ, roadMat);
-      rz.position.set(c, 0.02, 0);
-      this.addOverlay(rz);
-      const rx = new THREE.Mesh(alongX, roadMat);
-      rx.position.set(0, 0.021, c);
-      this.addOverlay(rx);
-    }
-
-    // Center line (dashed) – one InstancedMesh
-    const dashPositions: { x: number; z: number; rot: number }[] = [];
-    const isNearCrossing = (t: number): boolean => this.roadCoords.some((r) => Math.abs(t - r) < ROAD / 2 + 1.2);
-    for (const c of this.roadCoords) {
-      for (let t = -this.half + 2; t <= this.half - 2; t += 4) {
-        if (isNearCrossing(t)) continue;
-        dashPositions.push({ x: c, z: t, rot: 0 });
-        dashPositions.push({ x: t, z: c, rot: Math.PI / 2 });
-      }
-    }
-    const dashGeo = new THREE.BoxGeometry(0.16, 0.02, 1.8);
-    const dashMat = new THREE.MeshStandardMaterial({ color: 0xe0d8b0, roughness: 0.8 });
-    const dashes = new THREE.InstancedMesh(dashGeo, dashMat, dashPositions.length);
-    dashPositions.forEach((d, i) => {
-      tmpQuat.setFromAxisAngle(yAxis, d.rot);
-      tmpMat.compose(tmpPos.set(d.x, 0.045, d.z), tmpQuat, tmpScale.set(1, 1, 1));
-      dashes.setMatrixAt(i, tmpMat);
-    });
-    dashes.instanceMatrix.needsUpdate = true;
-    this.addOverlay(dashes);
-
-    // Sidewalks: four strips per block
-    const strips: { x: number; z: number; rot: number; len: number }[] = [];
-    for (const bx of this.blockCoords) {
-      for (const bz of this.blockCoords) {
-        const off = BLOCK / 2 - SIDEWALK / 2;
-        strips.push({ x: bx, z: bz + off, rot: 0, len: BLOCK });
-        strips.push({ x: bx, z: bz - off, rot: 0, len: BLOCK });
-        strips.push({ x: bx + off, z: bz, rot: Math.PI / 2, len: BLOCK - 2 * SIDEWALK });
-        strips.push({ x: bx - off, z: bz, rot: Math.PI / 2, len: BLOCK - 2 * SIDEWALK });
-      }
-    }
-    const curbGeo = new THREE.BoxGeometry(1, 0.06, SIDEWALK).translate(0, 0.03, 0);
-    const curbMat = new THREE.MeshStandardMaterial({ color: 0x7c8092, roughness: 0.95 });
-    const curbs = new THREE.InstancedMesh(curbGeo, curbMat, strips.length);
-    strips.forEach((s, i) => {
-      tmpQuat.setFromAxisAngle(yAxis, s.rot);
-      tmpMat.compose(tmpPos.set(s.x, 0, s.z), tmpQuat, tmpScale.set(s.len, 1, 1));
-      curbs.setMatrixAt(i, tmpMat);
-    });
-    curbs.instanceMatrix.needsUpdate = true;
-    this.addOverlay(curbs);
-
-    // Central plaza: paving + glowing ring
-    const plaza = new THREE.Mesh(
-      new THREE.CircleGeometry(BLOCK / 2 - SIDEWALK, 48).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: 0x5c6074, roughness: 0.9 }),
-    );
-    plaza.position.y = 0.03;
-    this.addOverlay(plaza);
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(PLAZA_CLEAR + 1.6, PLAZA_CLEAR + 1.9, 64).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: 0x0a2030, emissive: 0x6fc3ff, emissiveIntensity: 0.45, roughness: 0.5 }),
-    );
-    ring.position.y = 0.04;
-    this.addOverlay(ring);
+  addDecor(object: THREE.Object3D): void {
+    this.root.add(object);
   }
 
-  /** Dark silhouette boxes outside the city for horizon depth */
-  private buildSkyline(): void {
-    const rng = this.rng;
-    const count = 110;
-    const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-    const material = new THREE.MeshStandardMaterial({ color: 0x141827, roughness: 1, emissive: 0x0a0d18, emissiveIntensity: 1 });
-    const mesh = new THREE.InstancedMesh(geo, material, count);
-    for (let i = 0; i < count; i++) {
-      const a = (i / count) * Math.PI * 2 + (rng() - 0.5) * 0.06;
-      const dist = this.half + 26 + rng() * 45;
-      const w = 8 + rng() * 14;
-      const d = 8 + rng() * 14;
-      const h = 12 + rng() * rng() * 55;
-      tmpQuat.setFromAxisAngle(yAxis, rng() * Math.PI);
-      tmpMat.compose(tmpPos.set(Math.cos(a) * dist, 0, Math.sin(a) * dist), tmpQuat, tmpScale.set(w, h, d));
-      mesh.setMatrixAt(i, tmpMat);
-    }
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
-    mesh.name = 'skyline';
-    this.root.add(mesh);
+  addBlocker(x: number, z: number, hx: number, hz: number): void {
+    this.blockers.push({ x, z, hx, hz, rot: 0 });
   }
 
-  // -------------------------------------------------------------------------
-  // Prop placement
-  // -------------------------------------------------------------------------
-
-  /** Checks whether a footprint collides with already placed props or the clear plaza center */
+  /** Checks whether a footprint collides with already placed props, blockers or the clear plaza center */
   private overlaps(fp: Footprint): boolean {
     const reach = Math.hypot(fp.hx, fp.hz);
     if (Math.hypot(fp.x, fp.z) < PLAZA_CLEAR + reach) return true;
+    for (const b of this.blockers) if (obbOverlap(fp, b, PLACE_MARGIN)) return true;
     const r = reach + MAX_PROP_RADIUS + PLACE_MARGIN;
     const minCx = Math.floor((fp.x - r) / CELL);
     const maxCx = Math.floor((fp.x + r) / CELL);
@@ -458,7 +388,7 @@ export class City implements ICity {
    * Creates a prop at (x, z) with rotation rotY. Returns null if the spot is occupied
    * or lies outside the city.
    */
-  private place(kind: PropKind, x: number, z: number, rotY = 0, hint?: PropHint): Prop | null {
+  place(kind: PropKind, x: number, z: number, rotY = 0, hint?: PropHint): Prop | null {
     if (Math.abs(x) > this.half - 1 || Math.abs(z) > this.half - 1) return null;
     const b = createProp(kind, this.rng, hint);
     b.mesh.rotation.y += rotY;
@@ -487,7 +417,7 @@ export class City implements ICity {
   }
 
   /** Scatters `count` props randomly in a square around (cx, cz); several attempts per prop */
-  private scatter(kind: PropKind, cx: number, cz: number, count: number, range: number, randomRot = true): number {
+  scatter(kind: PropKind, cx: number, cz: number, count: number, range: number, randomRot = true): number {
     let placed = 0;
     for (let i = 0; i < count; i++) {
       for (let t = 0; t < 8; t++) {
@@ -502,294 +432,7 @@ export class City implements ICity {
     return placed;
   }
 
-  private irange(min: number, max: number): number {
+  irange(min: number, max: number): number {
     return min + Math.floor(this.rng() * (max - min + 1));
-  }
-
-  private populate(): void {
-    const n = this.blocksPerAxis;
-    const mid = (n - 1) / 2;
-
-    // Determine block types
-    const types: BlockType[][] = [];
-    for (let i = 0; i < n; i++) {
-      types.push([]);
-      for (let j = 0; j < n; j++) {
-        const ring = Math.max(Math.abs(i - mid), Math.abs(j - mid));
-        let t: BlockType;
-        if (ring === 0) t = 'plaza';
-        else if (ring === 1) t = this.rng() < 0.75 ? 'downtown' : 'park';
-        else {
-          const r = this.rng();
-          t = r < 0.42 ? 'residential' : r < 0.62 ? 'downtown' : r < 0.8 ? 'park' : 'parking';
-        }
-        types[i].push(t);
-      }
-    }
-
-    // 1) Vehicles on the roads first – they claim the most space
-    this.roadVehicles();
-
-    // 2) Green belt in the border strip outside the outermost roads
-    this.fillOuterBelt();
-
-    // 3) Fill blocks
-    for (let i = 0; i < n; i++) {
-      for (let j = 0; j < n; j++) {
-        const cx = this.blockCoords[i];
-        const cz = this.blockCoords[j];
-        const t = types[i][j];
-        switch (t) {
-          case 'plaza':
-            this.fillPlaza();
-            break;
-          case 'residential':
-            this.fillResidential(cx, cz);
-            break;
-          case 'downtown':
-            this.fillDowntown(cx, cz);
-            break;
-          case 'park':
-            this.fillPark(cx, cz);
-            break;
-          case 'parking':
-            this.fillParking(cx, cz);
-            break;
-        }
-        this.fillSidewalks(cx, cz, t);
-      }
-    }
-  }
-
-  private roadVehicles(): void {
-    const count = this.irange(14, 18);
-    for (let k = 0; k < count; k++) {
-      const kind: PropKind = this.rng() < 0.5 ? 'bus' : 'truck';
-      const road = this.roadCoords[Math.floor(this.rng() * this.roadCoords.length)];
-      const along = -this.half + 12 + this.rng() * (CONFIG.citySize - 24);
-      const lane = this.rng() < 0.5 ? -0.5 : 0.5;
-      const flip = this.rng() < 0.5 ? Math.PI : 0;
-      if (this.rng() < 0.5) this.place(kind, road + lane, along, flip);
-      else this.place(kind, along, road + lane, Math.PI / 2 + flip);
-    }
-  }
-
-  /** Trees/bushes/pedestrians in the border strip between the outermost road and the city edge */
-  private fillOuterBelt(): void {
-    const outerRoad = this.roadCoords[this.roadCoords.length - 1] + ROAD / 2;
-    const beltMid = (outerRoad + this.half) / 2;
-    const beltHalf = (this.half - outerRoad) / 2 - 0.6;
-    if (beltHalf < 0.8) return;
-    for (let t = -this.half + 3; t <= this.half - 3; t += 3.2) {
-      for (const side of [-1, 1]) {
-        for (const axis of ['x', 'z'] as const) {
-          const r = this.rng();
-          const kind: PropKind = r < 0.5 ? 'tree' : r < 0.8 ? 'bush' : r < 0.9 ? 'human' : 'lamp';
-          const off = side * (beltMid + (this.rng() * 2 - 1) * beltHalf);
-          const along = t + (this.rng() - 0.5) * 2;
-          if (axis === 'x') this.place(kind, along, off);
-          else this.place(kind, off, along);
-        }
-      }
-    }
-  }
-
-  private fillPlaza(): void {
-    const r1 = PLAZA_CLEAR + 2.8;
-    for (let k = 0; k < 8; k++) {
-      const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
-      this.place('lamp', Math.cos(a) * r1, Math.sin(a) * r1);
-    }
-    const r2 = PLAZA_CLEAR + 1.0;
-    for (let k = 0; k < 4; k++) {
-      const a = (k / 4) * Math.PI * 2;
-      // Bench faces the center (backrest local -z → outward)
-      this.place('bench', Math.cos(a) * r2, Math.sin(a) * r2, -a - Math.PI / 2);
-    }
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        this.place('tree', sx * 8.6, sz * 8.6);
-        this.place('bush', sx * 6.5, sz * 8.9);
-      }
-    }
-    for (let k = 0; k < 6; k++) {
-      const a = this.rng() * Math.PI * 2;
-      const r = PLAZA_CLEAR + 0.6 + this.rng() * 2.2;
-      this.place('human', Math.cos(a) * r, Math.sin(a) * r);
-    }
-    this.place('trash', 9.6, 0.8);
-    this.place('trash', -9.6, -0.8);
-  }
-
-  private fillResidential(cx: number, cz: number): void {
-    const q = 4.75;
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        // Front door toward the nearest road
-        const rot = this.rng() < 0.5 ? (sz > 0 ? 0 : Math.PI) : sx > 0 ? Math.PI / 2 : -Math.PI / 2;
-        this.place('house', cx + sx * q, cz + sz * q, rot);
-      }
-    }
-    this.scatter('tree', cx, cz, this.irange(6, 9), INTERIOR);
-    this.scatter('bush', cx, cz, this.irange(6, 9), INTERIOR);
-    this.scatter('bench', cx, cz, this.irange(1, 3), INTERIOR - 0.5);
-    this.scatter('human', cx, cz, this.irange(3, 5), INTERIOR);
-    this.scatter('trash', cx, cz, this.irange(1, 2), INTERIOR);
-  }
-
-  private fillDowntown(cx: number, cz: number): void {
-    const pattern = this.rng();
-    const q = 4.75;
-    const quadrants: [number, number][] = [
-      [-1, -1],
-      [1, -1],
-      [-1, 1],
-      [1, 1],
-    ];
-    if (pattern < 0.35) {
-      // One large tower in the block center
-      this.place('tower', cx, cz, 0, { footprint: 10, storeys: this.irange(10, 14) });
-      for (const [sx, sz] of quadrants) {
-        this.place('tree', cx + sx * 8.3, cz + sz * 8.3);
-      }
-    } else if (pattern < 0.7) {
-      // 2×2 buildings
-      for (const [sx, sz] of quadrants) {
-        const fp = this.rng() < 0.5 ? 6 : 8;
-        const rot = sz > 0 ? 0 : Math.PI;
-        this.place('building', cx + sx * q, cz + sz * q, rot, { footprint: fp, storeys: this.irange(2, 5) });
-      }
-    } else {
-      // Tower in one quadrant, buildings in the others
-      const towerIdx = this.irange(0, 3);
-      quadrants.forEach(([sx, sz], idx) => {
-        const rot = sz > 0 ? 0 : Math.PI;
-        if (idx === towerIdx) {
-          this.place('tower', cx + sx * q, cz + sz * q, rot, { footprint: 8, storeys: this.irange(8, 11) });
-        } else {
-          this.place('building', cx + sx * q, cz + sz * q, rot, { footprint: this.rng() < 0.6 ? 6 : 8, storeys: this.irange(2, 5) });
-        }
-      });
-    }
-    this.scatter('human', cx, cz, this.irange(4, 7), INTERIOR);
-    this.scatter('trash', cx, cz, this.irange(1, 2), INTERIOR);
-    this.scatter('bush', cx, cz, this.irange(2, 4), INTERIOR);
-    this.scatter('tree', cx, cz, this.irange(1, 3), INTERIOR);
-  }
-
-  private fillPark(cx: number, cz: number): void {
-    // Lamps and benches first (fixed axes), then greenery around them
-    for (const [sx, sz] of [
-      [-1, -1],
-      [1, -1],
-      [-1, 1],
-      [1, 1],
-    ] as const) {
-      this.place('lamp', cx + sx * 4.5, cz + sz * 4.5);
-    }
-    this.scatter('bench', cx, cz, this.irange(3, 5), INTERIOR - 1);
-    this.scatter('tree', cx, cz, this.irange(16, 20), INTERIOR);
-    this.scatter('bush', cx, cz, this.irange(12, 16), INTERIOR);
-    this.scatter('human', cx, cz, this.irange(6, 9), INTERIOR);
-    this.scatter('trash', cx, cz, this.irange(1, 2), INTERIOR);
-  }
-
-  private fillParking(cx: number, cz: number): void {
-    // One or two trucks crosswise in the middle row
-    const trucks = this.irange(0, 2);
-    for (let k = 0; k < trucks; k++) {
-      this.place('truck', cx + (this.rng() * 2 - 1) * 5, cz + (this.rng() - 0.5) * 2, Math.PI / 2 + (this.rng() < 0.5 ? Math.PI : 0));
-    }
-    for (const rowZ of [-6.2, 0, 6.2]) {
-      for (let slot = -3; slot <= 3; slot++) {
-        if (this.rng() > 0.74) continue;
-        const x = cx + slot * 2.55;
-        const flip = this.rng() < 0.5 ? Math.PI : 0;
-        this.place('car', x, cz + rowZ, flip);
-      }
-    }
-    for (const [sx, sz] of [
-      [-1, -1],
-      [1, 1],
-    ] as const) {
-      this.place('lamp', cx + sx * 8.6, cz + sz * 8.6);
-    }
-    this.scatter('human', cx, cz, this.irange(2, 4), INTERIOR);
-    this.place('trash', cx - 8.6, cz + 8.6);
-  }
-
-  /** Sidewalk furniture around a block + parked cars at the curb */
-  private fillSidewalks(cx: number, cz: number, type: BlockType): void {
-    const walk = BLOCK / 2 - SIDEWALK / 2; // 10.25
-    const curb = BLOCK / 2 + 1.0; // Cars: center 1.0 units beyond the curb edge
-    const sides: readonly [number, number][] = [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-    ];
-    for (const [sx, sz] of sides) {
-      const alongX = sx === 0; // Side runs along X (z fixed)
-      const at = (t: number, off: number): [number, number] =>
-        alongX ? [cx + t, cz + sz * off] : [cx + sx * off, cz + t];
-
-      // Lamps
-      for (const t of [-6.5, 6.5]) {
-        const [x, z] = at(t, walk);
-        this.place('lamp', x, z);
-      }
-      // Corner: hydrant / mailbox / trash can
-      if (this.rng() < 0.85) {
-        const [x, z] = at(alongX ? sz * 9.6 : sx * 9.6, walk);
-        const r = this.rng();
-        this.place(r < 0.4 ? 'hydrant' : r < 0.75 ? 'mailbox' : 'trash', x, z, alongX ? 0 : Math.PI / 2);
-      }
-      // Street tree in the middle for residential/park blocks
-      if ((type === 'residential' || type === 'park') && this.rng() < 0.6) {
-        const [x, z] = at(0, walk);
-        this.place('tree', x, z);
-      }
-      // Bushes along the sidewalk
-      const bushes = this.irange(0, 2);
-      for (let k = 0; k < bushes; k++) {
-        const [x, z] = at((this.rng() * 2 - 1) * 8.5, walk);
-        this.place('bush', x, z);
-      }
-      // Pedestrians
-      const humans = this.irange(2, 5);
-      for (let k = 0; k < humans; k++) {
-        const [x, z] = at((this.rng() * 2 - 1) * 9, walk + (this.rng() - 0.5) * 0.6);
-        this.place('human', x, z);
-      }
-      // Parked cars at the curb
-      for (let t = -8.2; t <= 8.3; t += 5.4) {
-        if (this.rng() > 0.68) continue;
-        const [x, z] = at(t, curb);
-        const flip = this.rng() < 0.5 ? Math.PI : 0;
-        this.place('car', x, z, (alongX ? Math.PI / 2 : 0) + flip);
-      }
-    }
-  }
-
-  /**
-   * Brings the streets to life: pedestrians crossing the road, trash, hydrants and
-   * bollards on road and sidewalk. This is the "starter food" for small holes.
-   */
-  private fillStreets(): void {
-    const span = CONFIG.citySize - 12;
-    const humans = 320;
-    const small = 90;
-    for (let i = 0; i < humans + small; i++) {
-      const kind: PropKind =
-        i < humans ? 'human' : this.rng() < 0.5 ? 'trash' : this.rng() < 0.5 ? 'hydrant' : 'mailbox';
-      for (let t = 0; t < 6; t++) {
-        const road = this.roadCoords[Math.floor(this.rng() * this.roadCoords.length)];
-        const along = (this.rng() - 0.5) * span;
-        const lane = (this.rng() - 0.5) * (ROAD + SIDEWALK * 2 - 0.6);
-        const x = this.rng() < 0.5 ? road + lane : along;
-        const z = x === along ? road + lane : along;
-        if (this.place(kind, x, z, this.rng() * Math.PI * 2)) break;
-      }
-    }
   }
 }
