@@ -229,6 +229,7 @@ export class Game {
         score: this.player.score,
         leaderboard: this.sortedHoles,
         playerId: this.player.id,
+        eaten: !this.player.alive,
       },
       () => this.startRound(this.lastPlayerName, this.lastPlayerColor),
     );
@@ -246,7 +247,7 @@ export class Game {
     let nextId = 0;
 
     if (withPlayer) {
-      const spawn = this.city.findSpawnPoint(6);
+      const spawn = this.city.findSpawnPoint(4);
       this.player = createHoleState(nextId++, this.lastPlayerName, true, this.lastPlayerColor, spawn);
       this.player.radius = CONFIG.holeStartRadius;
       this.player.targetRadius = CONFIG.holeStartRadius;
@@ -261,7 +262,7 @@ export class Game {
     for (let i = 0; i < botCount; i++) {
       const name = names[i % names.length] ?? `Bot ${i + 1}`;
       const color = colors[i % colors.length] ?? 0x4fc3f7;
-      const spawn = this.city.findSpawnPoint(6);
+      const spawn = this.city.findSpawnPoint(4, this.holes.map((h) => h.position));
       const bot = createHoleState(nextId++, name, false, color, spawn);
       this.addHole(bot);
       this.botHoles.push(bot);
@@ -449,8 +450,8 @@ export class Game {
     if (!this.running) return;
     this.rafId = requestAnimationFrame(this.frame);
 
+    // rAF pausiert in versteckten Tabs von selbst; dt wird nur geklemmt.
     const dt = Math.min(this.clock.getDelta(), MAX_DT);
-    if (document.hidden) return;
 
     switch (this.phase) {
       case 'menu':
@@ -607,6 +608,8 @@ export class Game {
   private readonly onResize = (): void => {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    // Versteckte Tabs/Panes melden 0×0 – das würde Kamera und Composer zerstören
+    if (w < 2 || h < 2) return;
     this.renderer.setSize(w, h);
     this.cameraRig.resize(w, h);
     this.postfx.resize(w, h);
@@ -614,6 +617,9 @@ export class Game {
 
   private readonly onVisibility = (): void => {
     // Nach Rückkehr in den Tab den aufgelaufenen Zeitsprung verwerfen
-    if (!document.hidden) this.clock.getDelta();
+    if (!document.hidden) {
+      this.clock.getDelta();
+      this.onResize();
+    }
   };
 }

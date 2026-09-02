@@ -133,9 +133,9 @@ export class City implements ICity {
     scene.fog = new THREE.Fog(CONFIG.colors.sky, CONFIG.colors.fogNear, CONFIG.colors.fogFar);
 
     // Licht
-    this.hemi = new THREE.HemisphereLight(0x6474b8, 0x1c1a24, 0.55);
+    this.hemi = new THREE.HemisphereLight(0x7f8fd0, 0x2a2733, 0.95);
     scene.add(this.hemi);
-    this.sun = new THREE.DirectionalLight(0xffd9b0, 1.7);
+    this.sun = new THREE.DirectionalLight(0xffdcb8, 2.1);
     this.sun.position.copy(this.sunOffset);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -160,6 +160,7 @@ export class City implements ICity {
     this.buildRoads();
     this.buildSkyline();
     this.populate();
+    this.fillStreets();
   }
 
   // -------------------------------------------------------------------------
@@ -207,9 +208,11 @@ export class City implements ICity {
     this.hash(prop, cx, cz);
   }
 
-  findSpawnPoint(minClearRadius: number): THREE.Vector3 {
+  findSpawnPoint(minClearRadius: number, avoid?: readonly THREE.Vector3[], avoidDistance = 18): THREE.Vector3 {
     const rng = this.rng;
-    for (let attempt = 0; attempt < 120; attempt++) {
+    let best: THREE.Vector3 | null = null;
+    let bestScore = -Infinity;
+    for (let attempt = 0; attempt < 160; attempt++) {
       let x: number;
       let z: number;
       if (attempt % 3 === 0) {
@@ -232,11 +235,37 @@ export class City implements ICity {
         }
       }
       tmpPos.set(x, 0, z);
-      if (this.queryNear(tmpPos, minClearRadius, this.scratch).length === 0) {
-        return new THREE.Vector3(x, 0, z);
+      // Blockiert nur, wenn ein Prop wirklich im Weg steht. Große Gebäude haben
+      // Bounding-Kreise, die weit in die Straßen ragen – deren Boxen tun das nicht.
+      let blocked = false;
+      const near = this.queryNear(tmpPos, minClearRadius, this.scratch);
+      for (let i = 0; i < near.length; i++) {
+        const prop = near[i];
+        const dx = prop.mesh.position.x - x;
+        const dz = prop.mesh.position.z - z;
+        const dist = Math.sqrt(dx * dx + dz * dz);
+        const effective = prop.radius > 4 ? prop.radius * 0.7 : prop.radius;
+        if (dist < minClearRadius + effective) {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) continue;
+      // Abstand zu bereits platzierten Löchern maximieren
+      let minHole = Infinity;
+      if (avoid) {
+        for (let i = 0; i < avoid.length; i++) {
+          const d = Math.hypot(avoid[i].x - x, avoid[i].z - z);
+          if (d < minHole) minHole = d;
+        }
+      }
+      if (minHole >= avoidDistance) return new THREE.Vector3(x, 0, z);
+      if (minHole > bestScore) {
+        bestScore = minHole;
+        best = new THREE.Vector3(x, 0, z);
       }
     }
-    return new THREE.Vector3(0, 0, 0);
+    return best ?? new THREE.Vector3(0, 0, 0);
   }
 
   // -------------------------------------------------------------------------
@@ -369,7 +398,7 @@ export class City implements ICity {
     this.addOverlay(plaza);
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(PLAZA_CLEAR + 1.6, PLAZA_CLEAR + 1.9, 64).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: 0x0a2030, emissive: 0x6fc3ff, emissiveIntensity: 1.6, roughness: 0.5 }),
+      new THREE.MeshStandardMaterial({ color: 0x0a2030, emissive: 0x6fc3ff, emissiveIntensity: 0.45, roughness: 0.5 }),
     );
     ring.position.y = 0.04;
     this.addOverlay(ring);
@@ -738,6 +767,28 @@ export class City implements ICity {
         const [x, z] = at(t, curb);
         const flip = this.rng() < 0.5 ? Math.PI : 0;
         this.place('car', x, z, (alongX ? Math.PI / 2 : 0) + flip);
+      }
+    }
+  }
+
+  /**
+   * Belebt die Straßen: Passanten, die die Straße überqueren, Müll, Hydranten und
+   * Poller auf Fahrbahn und Gehweg. Das ist das "Startfutter" für kleine Löcher.
+   */
+  private fillStreets(): void {
+    const span = CONFIG.citySize - 12;
+    const humans = 320;
+    const small = 90;
+    for (let i = 0; i < humans + small; i++) {
+      const kind: PropKind =
+        i < humans ? 'human' : this.rng() < 0.5 ? 'trash' : this.rng() < 0.5 ? 'hydrant' : 'mailbox';
+      for (let t = 0; t < 6; t++) {
+        const road = this.roadCoords[Math.floor(this.rng() * this.roadCoords.length)];
+        const along = (this.rng() - 0.5) * span;
+        const lane = (this.rng() - 0.5) * (ROAD + SIDEWALK * 2 - 0.6);
+        const x = this.rng() < 0.5 ? road + lane : along;
+        const z = x === along ? road + lane : along;
+        if (this.place(kind, x, z, this.rng() * Math.PI * 2)) break;
       }
     }
   }

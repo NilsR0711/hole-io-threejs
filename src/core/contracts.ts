@@ -22,7 +22,7 @@ export interface ICity {
   /** Spatial-Hash-Zelle aktualisieren, falls ein Prop bewegt wurde (fallend) */
   updateProp(prop: Prop): void;
   /** Freie Position ohne Gebäude in der Nähe (für Spawn) */
-  findSpawnPoint(minClearRadius: number): THREE.Vector3;
+  findSpawnPoint(minClearRadius: number, avoid?: readonly THREE.Vector3[], avoidDistance?: number): THREE.Vector3;
 }
 
 /** src/hole/GroundMaterial.ts */
@@ -87,7 +87,7 @@ export interface IHUD {
 /** src/ui/Menu.ts */
 export interface IMenu {
   showStart(onStart: (playerName: string, colorHex: number) => void): void;
-  showGameOver(result: { rank: number; total: number; score: number; leaderboard: readonly HoleState[]; playerId: number }, onRestart: () => void): void;
+  showGameOver(result: { rank: number; total: number; score: number; leaderboard: readonly HoleState[]; playerId: number; eaten?: boolean }, onRestart: () => void): void;
   hide(): void;
 }
 

@@ -57,6 +57,9 @@ function makeRng(seed: number): () => number {
 
 export class BotController implements IBotController {
   private readonly memory = new Map<number, BotMemory>();
+  /** Letzter bekannter Loch-Stand (für Respawn-Abstand) */
+  private lastHoles: readonly HoleState[] = [];
+  private readonly avoidScratch: THREE.Vector3[] = [];
   private readonly rng: () => number;
 
   constructor(seed: number = 1337) {
@@ -64,6 +67,7 @@ export class BotController implements IBotController {
   }
 
   update(dt: number, bots: HoleState[], allHoles: HoleState[], city: ICity): void {
+    this.lastHoles = allHoles;
     if (dt <= 0) return;
     const half = city.half;
 
@@ -188,11 +192,21 @@ export class BotController implements IBotController {
     bot.targetRadius = CONFIG.holeStartRadius;
     bot.score = Math.floor(bot.score * 0.3);
     bot.alive = true;
-    bot.position.copy(city.findSpawnPoint(bot.radius * 3));
+    bot.position.copy(city.findSpawnPoint(bot.radius * 3, this.otherPositions(bot), 25));
     bot.position.y = 0;
     bot.dir.set(0, 0, 0);
     bot.speed = 0;
     this.memory.delete(bot.id);
+  }
+
+  /** Positionen aller anderen lebenden Löcher (Respawn soll Abstand halten). */
+  private otherPositions(bot: HoleState): readonly THREE.Vector3[] {
+    this.avoidScratch.length = 0;
+    for (let i = 0; i < this.lastHoles.length; i++) {
+      const h = this.lastHoles[i];
+      if (h !== bot && h.alive) this.avoidScratch.push(h.position);
+    }
+    return this.avoidScratch;
   }
 
   /** Gesamtes Gedächtnis löschen (neue Runde). */

@@ -29,7 +29,9 @@ function boot(): void {
   }
 
   try {
-    new Game(canvas, root).start();
+    const game = new Game(canvas, root);
+    if (import.meta.env.DEV) (window as unknown as { __game: Game }).__game = game;
+    game.start();
   } catch (err) {
     console.error(err);
     showFallback(root, 'Das Spiel konnte nicht gestartet werden. Bitte lade die Seite neu.');

@@ -33,6 +33,19 @@ interface WobbleEntry {
 }
 
 // Modul-Temporaries (keine Allokationen im Hot-Path)
+
+/** Punkte, die der Wachstumskurve nach zu einem Radius gehören (Umkehrfunktion). */
+export function scoreForRadius(radius: number): number {
+  const d = Math.max(0, radius - CONFIG.holeStartRadius);
+  return Math.pow(d / CONFIG.growthCoef, 1 / CONFIG.growthExponent);
+}
+
+/** Radius nach Aufnahme von `points` – inkrementell, damit Respawns korrekt bleiben. */
+export function growRadius(radius: number, points: number): number {
+  const s = scoreForRadius(radius) + points;
+  return Math.min(CONFIG.holeMaxRadius, CONFIG.holeStartRadius + CONFIG.growthCoef * Math.pow(s, CONFIG.growthExponent));
+}
+
 const tmpNear: Prop[] = [];
 const tmpOffset = new THREE.Vector3();
 const tmpDir = new THREE.Vector3();
@@ -107,9 +120,9 @@ export class SwallowSystem implements ISwallowSystem {
         const dz = prop.mesh.position.z - hole.position.z;
         const dist = Math.sqrt(dx * dx + dz * dz);
 
-        if (prop.radius <= hr * 0.95) {
+        if (prop.radius <= hr * 1.02) {
           // Passt: fällt, sobald der Großteil der Grundfläche über dem Nichts hängt
-          if (dist < hr - prop.radius * 0.35) {
+          if (dist < hr + prop.radius * 0.25) {
             this.startFalling(prop, hole, dx, dz, dist);
           }
         } else if (prop.radius <= hr * 1.4 && dist < prop.radius) {
@@ -241,12 +254,11 @@ export class SwallowSystem implements ISwallowSystem {
     // Gestorbene Löcher schlucken still (kein Score, keine Events)
     if (!hole.alive) return;
 
-    hole.score += prop.mass;
-    const tr = Math.max(hole.targetRadius, 0.1);
-    hole.targetRadius = Math.min(
-      CONFIG.holeMaxRadius,
-      tr + (prop.mass * CONFIG.growthPerMass) / tr,
-    );
+    const points = Math.max(1, Math.round(prop.mass));
+    hole.score += points;
+    // Flächenbasiertes Wachstum: die Lochfläche wächst proportional zur Masse.
+    // Dadurch wachsen kleine Löcher spürbar, große nur noch langsam.
+    hole.targetRadius = growRadius(hole.targetRadius, points);
     bus.emit('swallow', { hole, prop });
     bus.emit('scoreChanged', { hole });
   }
@@ -368,7 +380,8 @@ export class SwallowSystem implements ISwallowSystem {
         // B wird gefressen
         B.alive = false;
         A.score += Math.floor(B.score * 0.5) + 50;
-        A.targetRadius = Math.min(CONFIG.holeMaxRadius, A.targetRadius + B.radius * 0.35);
+        // Halbe Fläche des Opfers übernehmen
+        A.targetRadius = growRadius(A.targetRadius, Math.floor(scoreForRadius(B.targetRadius) * 0.5));
         bus.emit('holeEaten', { eater: A, victim: B });
         bus.emit('scoreChanged', { hole: A });
       }

@@ -206,7 +206,14 @@ export class Menu implements IMenu {
   }
 
   showGameOver(
-    result: { rank: number; total: number; score: number; leaderboard: readonly HoleState[]; playerId: number },
+    result: {
+      rank: number;
+      total: number;
+      score: number;
+      leaderboard: readonly HoleState[];
+      playerId: number;
+      eaten?: boolean;
+    },
     onRestart: () => void,
   ): void {
     this.onRestart = onRestart;
@@ -214,11 +221,12 @@ export class Menu implements IMenu {
 
     const { rank, total, score } = result;
     let headline: string;
-    if (rank === 1) headline = 'SIEG!';
+    if (result.eaten) headline = 'Verschluckt!';
+    else if (rank === 1) headline = 'SIEG!';
     else if (rank <= 3) headline = 'Fast geschafft!';
     else headline = 'Zeit abgelaufen';
     this.headlineEl.textContent = headline;
-    this.headlineEl.classList.toggle('lose', rank > 3);
+    this.headlineEl.classList.toggle('lose', rank > 3 || !!result.eaten);
     this.rankEl.textContent = `Platz ${rank} von ${total}`;
     this.scoreValue.textContent = formatScore(score);
 

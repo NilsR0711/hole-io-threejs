@@ -3,15 +3,20 @@ export const CONFIG = {
   /** Spieldauer in Sekunden (wie im Original: 2 Minuten) */
   roundSeconds: 120,
   /** Kantenlänge der quadratischen Stadt (Welt-Einheiten, 1 Einheit ≈ 1 m) */
-  citySize: 160,
+  citySize: 200,
   /** Startradius des Spieler-Lochs */
-  holeStartRadius: 1.2,
+  holeStartRadius: 1.8,
   /** Maximaler Radius */
   holeMaxRadius: 14,
-  /** Wachstums-Faktor: radius += mass * growthPerMass / radius */
-  growthPerMass: 0.045,
+  /**
+   * Wachstumskurve: radius = holeStartRadius + growthCoef * punkte^growthExponent.
+   * Abflachend, damit große Löcher nicht ins Unendliche schneeballen
+   * (≈200 Punkte → Autos, ≈1500 → Häuser, ≈6000 → Hochhäuser, ≈20000 → Türme).
+   */
+  growthCoef: 0.036,
+  growthExponent: 0.553,
   /** Grundgeschwindigkeit des Lochs (Einheiten/s), skaliert leicht mit Radius */
-  holeBaseSpeed: 11,
+  holeBaseSpeed: 10,
   holeSpeedRadiusFactor: 0.35,
   /** Anzahl KI-Gegner */
   botCount: 5,
@@ -26,7 +31,7 @@ export const CONFIG = {
     sky: 0x0b0f1a,
     fogNear: 60,
     fogFar: 220,
-    ground: 0x2b2f3a,
+    ground: 0x353a48,
     road: 0x1b1e26,
     holeInner: 0x050508,
   },
