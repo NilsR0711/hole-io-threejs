@@ -595,13 +595,17 @@ html, body {
   100% { transform: scale(1) rotate(0); opacity: 1; }
 }
 
+/* hidden-Attribut muss jede display-Regel schlagen */
+[hidden] { display: none !important; }
+
 /* ---------- Mobil ---------- */
 @media (max-width: 600px) {
   .overlay .card { padding: 26px 20px 22px; gap: 16px; }
   .title { letter-spacing: 0.14em; padding-right: 0.14em; }
   .btn { padding: 13px 32px; font-size: 16px; }
   .hud-timer { font-size: 22px; padding: 6px 16px; }
-  .hud-leaderboard { width: 160px; padding: 8px 4px; }
+  .hud-leaderboard { width: 150px; padding: 8px 4px; top: calc(64px + var(--sa-top)); }
+  .hud-mute { top: calc(64px + var(--sa-top)); }
   .hud-leaderboard .lb-row { font-size: 11px; padding: 4px 8px; gap: 6px; grid-template-columns: 18px 10px 1fr auto; }
   .hud-leaderboard .lb-title { font-size: 9px; }
   .hud-player { padding: 10px 14px 12px; width: min(300px, calc(100vw - 24px)); }
