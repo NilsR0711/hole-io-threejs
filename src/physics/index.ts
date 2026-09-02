@@ -1,0 +1,1 @@
+export { SwallowSystem } from './SwallowSystem';
